@@ -5,6 +5,8 @@
 #include "globals.hpp"
 #include "IOverviewSession.hpp"
 #include "HyprexpoLogic.hpp"
+#include "OverviewBackground.hpp"
+#include "WorkspaceCompat.hpp"
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/Texture.hpp>
@@ -28,13 +30,15 @@ class COverview final : public IOverviewSession {
     COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe = false, uint64_t sessionGeneration = 0);
     ~COverview() override;
 
-    void render() override;
+    void render(Render::CRenderContext& ctx) override;
     void damage() override;
     void onDamageReported() override;
     void onSourceMonitorDamage(const PHLMONITOR& source) override;
     void onPreRender() override;
     void onConfigReload() override {
+        m_background.invalidate();
         onDamageReported();
+        damage();
     }
     void prepareForTeardown() override {}
     std::expected<std::string, std::string> injectScrollingInput(const std::string&) override {
@@ -114,7 +118,7 @@ class COverview final : public IOverviewSession {
     void       redrawID(int id, bool forcelowres = false);
     void       redrawAll(bool forcelowres = false);
     void       onWorkspaceChange();
-    void       fullRender() override;
+    void       fullRender(Render::CRenderContext& ctx) override;
     Hyprexpo::SGridShape currentGridShape() const;
     double     currentOuterInset() const;
     Hyprexpo::STileLayout tileLayoutForIndex(int id, const Vector2D& totalSize, double gap, double outerInset = 0.0, bool centerPartialRows = true) const;
@@ -135,6 +139,8 @@ class COverview final : public IOverviewSession {
     void       queueRedrawID(int id);
     void       flushQueuedRedraws(bool scheduleFrame = true);
     PHLWINDOW  windowAtTilePoint(int id, const Vector2D& localPoint) const;
+    PHLWORKSPACE workspaceForTile(int id) const;
+    void       renderWindowIcons(Render::CRenderContext& ctx, int id, const CBox& tileBox, float alpha);
     Vector2D   tilePointToWorkspacePoint(int id, const Vector2D& localPoint) const;
     PHLWORKSPACE ensureWorkspaceForTile(int id);
     void       enterSubmapIfEnabled();
@@ -179,6 +185,7 @@ class COverview final : public IOverviewSession {
     CHyprSignalListener          touchMoveHook;
     CHyprSignalListener          touchDownHook;
     CHyprSignalListener          workspaceMoveHook;
+    std::vector<CHyprSignalListener> previewSurfaceCommitHooks;
 
     bool                         swipe             = false;
     bool                         swipeWasCommenced = false;
@@ -186,6 +193,7 @@ class COverview final : public IOverviewSession {
     bool                         showWorkspaceNames = false;
     bool                         animateEntry = false;
     bool                         wallpaperBg = false;
+    COverviewBackground          m_background;
     std::chrono::steady_clock::time_point createdAt;
 
     friend class COverviewPassElement;

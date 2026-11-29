@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IOverviewSession.hpp"
+#include "OverviewBackground.hpp"
 #include "ScrollingLayoutAdapter.hpp"
 #include "ScrollingInputState.hpp"
 #include "ScrollingOverviewLogic.hpp"
@@ -23,14 +24,14 @@ class CScrollingOverview final : public IOverviewSession {
 
     bool valid() const;
 
-    void render() override;
+    void render(Render::CRenderContext& ctx) override;
     void damage() override;
     void onDamageReported() override;
     void onPreRender() override;
     void onConfigReload() override;
     void prepareForTeardown() override;
     std::expected<std::string, std::string> injectScrollingInput(const std::string& sequence) override;
-    void fullRender() override;
+    void fullRender(Render::CRenderContext& ctx) override;
     void setClosing(bool closing) override;
     void beginCancelSwipe() override;
     bool closeCommitted() const override;
@@ -63,6 +64,7 @@ class CScrollingOverview final : public IOverviewSession {
     bool ownsTouchInput(int32_t touchId) const override;
 
   private:
+    COverviewBackground m_background;
     struct SCacheKey {
         uint64_t sessionGeneration       = 0;
         int64_t  workspaceID             = 0;
