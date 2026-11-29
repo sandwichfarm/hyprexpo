@@ -151,6 +151,10 @@ struct SDropIntent {
     size_t           columnIndex           = 0;
     size_t           adjustedColumnIndex   = 0;
     size_t           rowIndex              = 0;
+    // Window grid only: the preview the drop is placed against, and whether it
+    // lands on that preview's trailing side (right for a new column, below for a stack).
+    uint64_t         anchorToken           = 0;
+    bool             anchorTrailing        = false;
 };
 
 struct SCaptureRequest {
@@ -189,12 +193,14 @@ struct SPresentationTraits {
     bool numberBadges             = false; // targets carry 1-9/0 badges in scene order
     bool indexSelectsTargets      = false; // kb_selecti/digits pick targets (else workspace rows)
     bool floatingTargetsNavigable = false; // floating windows are scene targets rather than overlays
+    bool gridDropSides            = false; // drop sides are the preview's screen left/right, not the tape axis
 };
 
 constexpr SPresentationTraits presentationTraits(EScenePresentation presentation) {
     switch (presentation) {
         case EScenePresentation::WindowGrid:
-            return {.siblingWorkspaceRows = false, .terminalRow = false, .dragEnabled = false, .numberBadges = true, .indexSelectsTargets = true, .floatingTargetsNavigable = true};
+            return {.siblingWorkspaceRows = false, .terminalRow = false, .dragEnabled = true, .numberBadges = true, .indexSelectsTargets = true, .floatingTargetsNavigable = true,
+                    .gridDropSides = true};
         case EScenePresentation::Tape: break;
     }
     return {};
@@ -243,6 +249,13 @@ SFocusRef   moveFocus(const SScene& scene, const SFocusRef& current, EFocusDirec
 SFocusRef   focusAfterRefresh(const SScene& scene, const SFocusRef& current, int64_t activeWorkspaceID);
 size_t      adjustDestinationColumnIndex(size_t sourceColumn, size_t destinationColumn, bool sourceColumnRemoved);
 SDropIntent resolveDrop(const SScene& scene, const SDropSource& source, SPoint viewportPoint, double pan, double edgeFraction = 0.2);
+// Window grid drop: the outer quarters of a tiled preview insert a new column on
+// that screen side (mapped through the tape direction to native before/after);
+// the middle stacks into the preview's column above or below it. Floating
+// previews and the grid background are never drop targets.
+SDropIntent resolveWindowGridDrop(const SScene& scene, const SDropSource& source, SPoint viewportPoint, double pan, double edgeFraction = 0.25);
+// Presses on floating window grid previews select but never drag.
+bool        targetDraggable(const SScene& scene, const SHitResult& hit);
 SCapturePlan planCaptureBudget(uint32_t monitorWidth, uint32_t monitorHeight, int multiplier, const std::vector<SCaptureRequest>& requests);
 std::optional<SRect> fitWindowPreview(SSize windowPixels, SSize capturePixels);
 SOverviewTransition overviewTransition(double progress, SSize viewport);

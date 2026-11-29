@@ -362,6 +362,43 @@ void checkWindowGridScene() {
         expect(scene.targets.back().floating, "floating windows stay last and are marked floating");
         // Five previews in three columns: the partial last row still reads left to right.
         expect(scene.targets[3].box.y > scene.targets[0].box.y && scene.targets[3].box.x < scene.targets[4].box.x, "the partial last row continues the reading order");
+
+        // Drag column 0's window (token 10) against column 2's window (token 30).
+        const auto  find   = [&scene](uint64_t token) { return *std::ranges::find(scene.targets, token, &SSceneTarget::token); };
+        const auto  anchor = find(30);
+        const SDropSource lone{.workspaceID = 7, .columnIndex = 0, .rowIndex = 0, .sourceColumnWillDisappear = true};
+        const Hyprexpo::SPoint leftSide{anchor.box.x + anchor.box.w * 0.05, anchor.box.y + anchor.box.h / 2.0};
+        const Hyprexpo::SPoint rightSide{anchor.box.x + anchor.box.w * 0.95, anchor.box.y + anchor.box.h / 2.0};
+        const auto   onLeft  = resolveWindowGridDrop(scene, lone, leftSide, 0.0);
+        const auto   onRight = resolveWindowGridDrop(scene, lone, rightSide, 0.0);
+        // Native placement that puts the window on that screen side of column 2.
+        expect(onLeft.kind == (back ? EDropKind::NewColumnAfter : EDropKind::NewColumnBefore) && onLeft.anchorToken == 30 && !onLeft.anchorTrailing,
+               "a drop on a preview's left quarter lands the window on its screen-left side in every direction");
+        expect(onRight.kind == (back ? EDropKind::NewColumnBefore : EDropKind::NewColumnAfter) && onRight.anchorTrailing,
+               "a drop on a preview's right quarter lands the window on its screen-right side in every direction");
+        expect(onLeft.adjustedColumnIndex == (back ? 2 : 1) && onRight.adjustedColumnIndex == (back ? 1 : 2),
+               "grid drop column indices account for the lone source column disappearing");
+
+        const Hyprexpo::SPoint below{anchor.box.x + anchor.box.w / 2.0, anchor.box.y + anchor.box.h * 0.75};
+        const auto   stacked = resolveWindowGridDrop(scene, lone, below, 0.0);
+        expect(stacked.kind == EDropKind::ExistingColumn && stacked.columnIndex == 2 && stacked.adjustedColumnIndex == 1 && stacked.rowIndex == 1 && stacked.anchorTrailing,
+               "a drop on a preview's lower middle stacks the window below it in that column");
+
+        // Column 2's lone window dropped beside its own visual neighbour stays put.
+        const auto        self = find(30);
+        const SDropSource own{.workspaceID = 7, .columnIndex = 2, .rowIndex = 0, .sourceColumnWillDisappear = true};
+        expect(resolveWindowGridDrop(scene, own, {self.box.x + self.box.w * 0.05, self.box.y + 1.0}, 0.0).kind == EDropKind::NoOp &&
+                   resolveWindowGridDrop(scene, own, {self.box.x + self.box.w * 0.95, self.box.y + 1.0}, 0.0).kind == EDropKind::NoOp &&
+                   resolveWindowGridDrop(scene, own, {self.box.x + self.box.w / 2.0, self.box.y + self.box.h / 2.0}, 0.0).kind == EDropKind::NoOp,
+               "a lone window dropped on itself is a no-op");
+
+        const auto floating = find(99);
+        expect(resolveWindowGridDrop(scene, lone, {floating.box.x + 2.0, floating.box.y + 2.0}, 0.0).kind == EDropKind::Invalid,
+               "a floating preview is never a drop anchor");
+        expect(resolveWindowGridDrop(scene, lone, {2.0, 2.0}, 0.0).kind == EDropKind::Invalid, "the grid background is never a drop target");
+        expect(!targetDraggable(scene, {.kind = EHitKind::Target, .workspaceID = 7, .targetToken = 99}) &&
+                   targetDraggable(scene, {.kind = EHitKind::Target, .workspaceID = 7, .targetToken = 10}),
+               "only tiled previews start a drag");
     }
 }
 
@@ -581,8 +618,9 @@ void checkPresentationTraits() {
     expect(tape.siblingWorkspaceRows && tape.terminalRow && tape.dragEnabled && !tape.numberBadges && !tape.indexSelectsTargets && !tape.floatingTargetsNavigable,
            "the tape shows every workspace row, offers positional drag and selects rows by index");
     const auto grid = presentationTraits(EScenePresentation::WindowGrid);
-    expect(!grid.siblingWorkspaceRows && !grid.terminalRow && !grid.dragEnabled && grid.numberBadges && grid.indexSelectsTargets && grid.floatingTargetsNavigable,
-           "the window grid shows one workspace, never drags, numbers its windows and makes floating windows selectable");
+    expect(!grid.siblingWorkspaceRows && !grid.terminalRow && grid.dragEnabled && grid.gridDropSides && grid.numberBadges && grid.indexSelectsTargets && grid.floatingTargetsNavigable,
+           "the window grid shows one workspace, drags by screen side, numbers its windows and makes floating windows selectable");
+    expect(!tape.gridDropSides, "the tape keeps drop sides on its native axis");
     expect(presentationForSessionKind(Hyprexpo::EOverviewSessionKind::ScrollingWindowGrid) == EScenePresentation::WindowGrid &&
                presentationForSessionKind(Hyprexpo::EOverviewSessionKind::ScrollingTape) == EScenePresentation::Tape &&
                presentationForSessionKind(Hyprexpo::EOverviewSessionKind::WorkspaceGrid) == EScenePresentation::Tape,

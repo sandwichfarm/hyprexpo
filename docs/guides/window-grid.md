@@ -70,8 +70,24 @@ plugin {
 | `cancel_key`, `hyprexpo:expo cancel` | close without selecting |
 
 Selecting a window keeps its workspace active and gives that window keyboard
-focus. The grid is select-only: pressing and moving on a preview never starts a
-window drag, and the mouse wheel does nothing because the grid never pans.
+focus. The mouse wheel does nothing because the grid never pans.
+
+## Reordering windows by drag
+
+Press on a tiled preview and move past the drag threshold to drag it; releasing
+moves the window in the real scrolling layout and the grid redraws in the new
+order. A blue bar shows where it will land:
+
+| drop on | result |
+| --- | --- |
+| left or right quarter of a preview | a new column on that screen side of the preview's column |
+| upper or lower middle of a preview | stacks into that preview's column, above or below it |
+| the window itself, a floating preview or the background | nothing moves |
+
+Sides are read on screen, so a drop on the left always lands the window to the
+left in the tape whatever `scrolling:direction` is. Floating previews can be
+selected but not dragged. A drag that started before the window list changed is
+dropped without moving anything.
 
 ## Two-step key: windows first, then workspaces
 
@@ -120,8 +136,9 @@ and closes any open overview, so a plain toggle bind keeps working alongside
 
 ## Limits
 
-- No positional drag and no "next empty workspace" row; use the tape
-  (`overview_mode = auto`) or the workspace grid for moving windows.
+- Drags stay inside the one workspace the grid shows and there is no "next
+  empty workspace" row; use the tape (`overview_mode = auto`) or the workspace
+  grid to move windows between workspaces.
 - No sibling workspaces: the grid never shows other workspaces on the monitor.
 - Window previews are captured at native size and fitted into their cells, so
   very large windows on a very large monitor can exceed the

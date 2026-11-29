@@ -499,6 +499,56 @@ SDropIntent resolveDrop(const SScene& scene, const SDropSource& source, SPoint v
             .rowIndex = rowIndex};
 }
 
+SDropIntent resolveWindowGridDrop(const SScene& scene, const SDropSource& source, SPoint viewportPoint, double pan, double edgeFraction) {
+    const auto hit = hitTest(scene, viewportPoint, pan);
+    if (hit.kind != EHitKind::Target || !std::isfinite(edgeFraction) || edgeFraction <= 0.0 || edgeFraction >= 0.5)
+        return {};
+    const auto targetIt = std::find_if(scene.targets.begin(), scene.targets.end(), [&hit](const auto& target) { return target.token == hit.targetToken && target.workspaceID == hit.workspaceID; });
+    const auto workspace = workspaceFor(scene, hit.workspaceID);
+    if (targetIt == scene.targets.end() || !workspace || targetIt->floating || source.workspaceID != hit.workspaceID)
+        return {};
+
+    const SPoint point{viewportPoint.x, viewportPoint.y + pan};
+    const auto&  box          = targetIt->box;
+    const bool   leftEdge     = point.x < box.x + box.w * edgeFraction;
+    const bool   rightEdge    = point.x >= box.x + box.w * (1.0 - edgeFraction);
+    const bool   sameColumn   = source.columnIndex == hit.columnIndex;
+    const auto   noOp         = [&](EColumnPlacement placement, size_t rowIndex, bool trailing) {
+        return SDropIntent{.kind = EDropKind::NoOp, .placement = placement, .workspaceID = hit.workspaceID, .columnIndex = source.columnIndex,
+                           .adjustedColumnIndex = source.columnIndex, .rowIndex = rowIndex, .anchorToken = hit.targetToken, .anchorTrailing = trailing};
+    };
+
+    if (!leftEdge && !rightEdge) {
+        const bool trailing = point.y >= box.y + box.h / 2.0;
+        size_t     rowIndex = hit.rowIndex + (trailing ? 1 : 0);
+        if (sameColumn && source.rowIndex < rowIndex)
+            --rowIndex;
+        if (sameColumn && source.rowIndex == rowIndex)
+            return noOp(EColumnPlacement::Existing, rowIndex, trailing);
+        return {.kind = EDropKind::ExistingColumn, .placement = EColumnPlacement::Existing, .workspaceID = hit.workspaceID, .columnIndex = hit.columnIndex,
+                .adjustedColumnIndex = adjustDestinationColumnIndex(source.columnIndex, hit.columnIndex, source.sourceColumnWillDisappear), .rowIndex = rowIndex,
+                .anchorToken = hit.targetToken, .anchorTrailing = trailing};
+    }
+
+    // Screen left is native "before" unless the tape grows toward the low edge.
+    const bool   nativeBefore      = reversed(workspace->direction) ? rightEdge : leftEdge;
+    const auto   placement         = nativeBefore ? EColumnPlacement::Before : EColumnPlacement::After;
+    const size_t destinationColumn = hit.columnIndex + (nativeBefore ? 0 : 1);
+    const size_t adjustedColumn    = adjustDestinationColumnIndex(source.columnIndex, destinationColumn, source.sourceColumnWillDisappear);
+    // A lone window reinserted beside itself lands where it already is.
+    if (source.sourceColumnWillDisappear && adjustedColumn == source.columnIndex)
+        return noOp(placement, 0, rightEdge);
+    return {.kind = nativeBefore ? EDropKind::NewColumnBefore : EDropKind::NewColumnAfter, .placement = placement, .workspaceID = hit.workspaceID,
+            .columnIndex = destinationColumn, .adjustedColumnIndex = adjustedColumn, .rowIndex = 0, .anchorToken = hit.targetToken, .anchorTrailing = rightEdge};
+}
+
+bool targetDraggable(const SScene& scene, const SHitResult& hit) {
+    if (hit.kind != EHitKind::Target)
+        return false;
+    const auto target = std::find_if(scene.targets.begin(), scene.targets.end(), [&hit](const auto& item) { return item.token == hit.targetToken && item.workspaceID == hit.workspaceID; });
+    return target != scene.targets.end() && !target->floating;
+}
+
 SCapturePlan planCaptureBudget(uint32_t monitorWidth, uint32_t monitorHeight, int multiplier, const std::vector<SCaptureRequest>& requests) {
     SCapturePlan result;
     result.multiplier = std::clamp(multiplier, 1, 16);

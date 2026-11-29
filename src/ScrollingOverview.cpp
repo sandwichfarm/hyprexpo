@@ -169,8 +169,8 @@ SInputContext CScrollingOverview::inputContext() const {
         .pan = m_pan,
         .viewportHeight = MON->m_size.y,
         .dragThreshold = 12.0,
-        // A select-only presentation (window grid) has no native drop positions.
         .dragEnabled = m_traits.dragEnabled,
+        .gridDropSides = m_traits.gridDropSides,
     };
 }
 
@@ -926,6 +926,24 @@ void CScrollingOverview::fullRender(Render::CRenderContext& ctx) {
         if (focused && m_style.focusBorder && m_style.borderWidth > 0)
             Render::GL::g_pHyprOpenGL->renderBorder(ctx, box, *m_style.focusBorder,
                                                     {.round = targetRound, .roundingPower = roundPower, .borderSize = m_style.borderWidth, .a = static_cast<float>(transition.opacity)});
+    }
+
+    // Window grid drop marker: a vertical bar on the screen side that gets a new
+    // column, or a horizontal bar above/below the preview the window stacks with.
+    if (m_traits.gridDropSides && m_inputState.mode == EInputMode::WindowDrag && m_pendingDropIntent && m_pendingDropIntent->anchorToken != 0 &&
+        m_pendingDropIntent->kind != EDropKind::Invalid && m_pendingDropIntent->kind != EDropKind::NoOp) {
+        const auto& intent = *m_pendingDropIntent;
+        const auto  anchor = std::ranges::find_if(m_renderTargets, [&](const auto& target) { return target.workspaceID == intent.workspaceID && target.targetToken == intent.anchorToken; });
+        if (anchor != m_renderTargets.end()) {
+            constexpr double THICKNESS = 6.0;
+            const CBox&      box       = anchor->box;
+            CBox             marker    = intent.kind == EDropKind::ExistingColumn ?
+                               CBox{box.x, (intent.anchorTrailing ? box.y + box.h : box.y) - THICKNESS / 2.0, box.w, THICKNESS} :
+                               CBox{(intent.anchorTrailing ? box.x + box.w : box.x) - THICKNESS / 2.0, box.y, THICKNESS, box.h};
+            marker.y -= m_pan;
+            marker = pixelBox(applyTransition(marker, {MON->m_size.x, MON->m_size.y}, transition), MON->m_scale);
+            Render::GL::g_pHyprOpenGL->renderRect(ctx, marker, applyTransitionOpacity(CHyprColor{0.30, 0.62, 1.0, 0.95}, transition), {.round = static_cast<int>(std::round(THICKNESS / 2.0 * MON->m_scale))});
+        }
     }
 
     if (!m_traits.numberBadges)
