@@ -331,6 +331,38 @@ void checkWindowGridScene() {
 
     const auto empty = buildWindowGridScene(6, {}, config);
     expect(empty.valid && empty.targets.empty() && empty.workspaces.front().kind == EWorkspaceKind::Empty, "an empty workspace still opens an empty window grid");
+
+    // Columns 0..2, column 1 holds two windows, plus one floating window.
+    const std::vector<SWindowGridItem> tape{
+        {.token = 10, .size = {800, 600}, .nativeColumnIndex = 0, .nativeRowIndex = 0},
+        {.token = 20, .size = {800, 600}, .nativeColumnIndex = 1, .nativeRowIndex = 0},
+        {.token = 21, .size = {800, 600}, .nativeColumnIndex = 1, .nativeRowIndex = 1},
+        {.token = 30, .size = {800, 600}, .nativeColumnIndex = 2, .nativeRowIndex = 0},
+        {.token = 99, .size = {400, 300}, .floating = true},
+    };
+    const auto tokens = [](const SScene& scene) {
+        std::vector<uint64_t> result;
+        for (const auto& target : scene.targets)
+            result.push_back(target.token);
+        return result;
+    };
+    const std::vector<uint64_t> forward{10, 20, 21, 30, 99};
+    const std::vector<uint64_t> backward{30, 20, 21, 10, 99};
+    for (const auto direction : {EDirection::Right, EDirection::Down, EDirection::Left, EDirection::Up}) {
+        auto directed      = config;
+        directed.direction = direction;
+        const auto scene   = buildWindowGridScene(7, tape, directed);
+        const bool back    = direction == EDirection::Left || direction == EDirection::Up;
+        expect(scene.valid && tokens(scene) == (back ? backward : forward),
+               back ? "left and up tapes list their on-screen first column (the highest native index) first" : "right and down tapes list native column 0 first");
+        expect(scene.workspaces.front().direction == direction, "the window grid workspace keeps the tape's native direction");
+        const auto column1 = std::ranges::find(scene.targets, 21, &SSceneTarget::token);
+        expect(column1 != scene.targets.end() && column1->nativeColumnIndex == 1 && column1->nativeRowIndex == 1 && !column1->floating,
+               "window grid targets carry their real native column and row");
+        expect(scene.targets.back().floating, "floating windows stay last and are marked floating");
+        // Five previews in three columns: the partial last row still reads left to right.
+        expect(scene.targets[3].box.y > scene.targets[0].box.y && scene.targets[3].box.x < scene.targets[4].box.x, "the partial last row continues the reading order");
+    }
 }
 
 void checkScrollingRefreshFocus() {

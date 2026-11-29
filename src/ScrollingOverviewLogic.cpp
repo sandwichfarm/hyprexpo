@@ -224,15 +224,31 @@ int windowGridColumns(size_t count, int requestedColumns) {
     return std::clamp(requestedColumns > 0 ? requestedColumns : automatic, 1, static_cast<int>(count));
 }
 
-SScene buildWindowGridScene(int64_t workspaceID, const std::vector<SWindowGridItem>& items, const SWindowGridConfig& config) {
+std::vector<SWindowGridItem> orderWindowGridItems(std::vector<SWindowGridItem> items, EDirection direction) {
+    // left and up tapes grow toward the low screen edge, so native column 0 is drawn last.
+    const bool visuallyReversed = reversed(direction);
+    std::ranges::stable_sort(items, [visuallyReversed](const SWindowGridItem& a, const SWindowGridItem& b) {
+        if (a.floating != b.floating)
+            return !a.floating;
+        if (a.floating)
+            return false;
+        if (a.nativeColumnIndex != b.nativeColumnIndex)
+            return visuallyReversed ? a.nativeColumnIndex > b.nativeColumnIndex : a.nativeColumnIndex < b.nativeColumnIndex;
+        return a.nativeRowIndex < b.nativeRowIndex;
+    });
+    return items;
+}
+
+SScene buildWindowGridScene(int64_t workspaceID, const std::vector<SWindowGridItem>& unorderedItems, const SWindowGridConfig& config) {
     SScene result;
     if (!finitePositive(config.viewportWidth) || !finitePositive(config.viewportHeight) || !finiteNonNegative(config.margin) || !finiteNonNegative(config.gap)) {
         result.error = "invalid window grid geometry";
         return result;
     }
 
+    const auto  items = orderWindowGridItems(unorderedItems, config.direction);
     const SRect viewport{0.0, 0.0, config.viewportWidth, config.viewportHeight};
-    result.workspaces.push_back({.workspaceID = workspaceID, .kind = items.empty() ? EWorkspaceKind::Empty : EWorkspaceKind::Scrolling, .direction = EDirection::Right, .box = viewport});
+    result.workspaces.push_back({.workspaceID = workspaceID, .kind = items.empty() ? EWorkspaceKind::Empty : EWorkspaceKind::Scrolling, .direction = config.direction, .box = viewport});
     result.contentHeight = config.viewportHeight;
     result.valid         = true;
     if (items.empty())
@@ -267,7 +283,9 @@ SScene buildWindowGridScene(int64_t workspaceID, const std::vector<SWindowGridIt
 
         SSceneTarget target;
         target.token             = items[i].token;
-        target.nativeColumnIndex = i;
+        target.nativeColumnIndex = items[i].nativeColumnIndex;
+        target.nativeRowIndex    = items[i].nativeRowIndex;
+        target.floating          = items[i].floating;
         target.box               = {cellX + (cellW - w) / 2.0, cellY + (cellH - h) / 2.0, w, h};
         target.workspaceID       = workspaceID;
         result.targets.push_back(target);

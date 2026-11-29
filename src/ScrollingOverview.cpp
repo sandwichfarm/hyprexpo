@@ -527,21 +527,27 @@ std::vector<SWindowGridItem> CScrollingOverview::windowGridItems() const {
         return items;
     const bool showPinned = showPinnedWindowsInPreview();
     std::unordered_set<uint64_t> seen;
-    const auto add = [&](const STargetSnapshot& target) {
+    const auto add = [&](const STargetSnapshot& target, size_t columnIndex, size_t rowIndex, bool floating) {
         if ((target.pinned && !showPinned) || !seen.insert(targetToken(target)).second)
             return;
-        items.push_back({.token = targetToken(target), .size = {target.layoutBox.w, target.layoutBox.h}});
+        items.push_back({.token = targetToken(target), .size = {target.layoutBox.w, target.layoutBox.h}, .nativeColumnIndex = columnIndex, .nativeRowIndex = rowIndex, .floating = floating});
     };
-    // Tape order first, so numbers follow the native left-to-right columns; floating windows last.
-    for (const auto& column : row->snapshot.columns) {
-        for (const auto& target : column.targets)
-            add(target);
+    // Native positions only; buildWindowGridScene orders them by the tape's on-screen direction.
+    for (size_t columnIndex = 0; columnIndex < row->snapshot.columns.size(); ++columnIndex) {
+        const auto& column = row->snapshot.columns[columnIndex];
+        for (size_t rowIndex = 0; rowIndex < column.targets.size(); ++rowIndex)
+            add(column.targets[rowIndex], columnIndex, rowIndex, false);
     }
     for (const auto& target : row->snapshot.layoutTargets) {
         if (target.floating)
-            add(target);
+            add(target, 0, 0, true);
     }
     return items;
+}
+
+EDirection CScrollingOverview::windowGridDirection() const {
+    const auto row = workspaceRow(m_startedOn ? workspaceID(m_startedOn) : 0);
+    return row && row->kind == EWorkspaceKind::Scrolling ? parseDirection(row->snapshot.direction) : EDirection::Right;
 }
 
 std::vector<PHLWORKSPACE> CScrollingOverview::sceneWorkspaces(const PHLMONITOR& MON, std::vector<int64_t>& allOrdinaryIDs) const {
@@ -573,6 +579,7 @@ bool CScrollingOverview::buildPresentationScene(const PHLMONITOR& MON, const std
                                                .margin         = std::max(24.0, MON->m_size.y * 0.04),
                                                .gap            = std::max(16.0, MON->m_size.x * 0.015),
                                                .columns        = static_cast<int>(CompatHyprlandAPI::intValue("plugin:hyprexpo:windows_columns")),
+                                               .direction      = windowGridDirection(),
                                            });
             break;
         case EScenePresentation::Tape: {

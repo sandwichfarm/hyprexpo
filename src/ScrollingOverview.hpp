@@ -110,6 +110,7 @@ class CScrollingOverview final : public IOverviewSession {
     bool refreshScene(const std::optional<Hyprexpo::Scrolling::SWorkspaceSnapshot>& initialSnapshot = std::nullopt);
     std::vector<PHLWORKSPACE> sceneWorkspaces(const PHLMONITOR& monitor, std::vector<int64_t>& allOrdinaryIDs) const;
     std::vector<Hyprexpo::Scrolling::SWindowGridItem> windowGridItems() const;
+    Hyprexpo::Scrolling::EDirection                   windowGridDirection() const;
     bool buildPresentationScene(const PHLMONITOR& monitor, const std::vector<Hyprexpo::Scrolling::SWorkspaceSpec>& specs, const std::vector<int64_t>& allOrdinaryIDs);
     void placeRenderTargets(const PHLMONITOR& monitor);
     bool sceneTopologyCurrent() const;

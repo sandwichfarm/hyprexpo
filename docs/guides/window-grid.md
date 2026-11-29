@@ -42,8 +42,12 @@ plugin {
 
 ## What the grid shows
 
-- Tiled windows in native tape order (left to right, then column rows), then
-  floating windows. Each preview keeps the window's aspect ratio inside its cell
+- Tiled windows in the order the tape shows them on screen, then floating
+  windows. The grid reads left to right, then down, and follows the workspace's
+  `scrolling:direction`: with `right` or `down` the first native column comes
+  first; with `left` or `up` new columns grow toward the left or top edge, so
+  the column drawn there comes first. Windows stacked in one column keep their
+  native order. Each preview keeps the window's aspect ratio inside its cell
   and a partial last row is centered.
 - A `1`–`9` badge on the first nine previews and `0` on the tenth. Windows past
   the tenth have no badge; reach them with the arrow keys, the pointer, or

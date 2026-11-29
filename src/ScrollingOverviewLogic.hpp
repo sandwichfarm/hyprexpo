@@ -112,6 +112,7 @@ struct SPlacedWorkspace {
 
 struct SSceneTarget : SPlacedTarget {
     int64_t workspaceID = 0;
+    bool    floating    = false; // window grid only: a floating window has no native column
 };
 
 struct SScene {
@@ -202,16 +203,20 @@ constexpr SPresentationTraits presentationTraits(EScenePresentation presentation
 EScenePresentation presentationForSessionKind(Hyprexpo::EOverviewSessionKind kind);
 
 struct SWindowGridItem {
-    uint64_t token = 0;
+    uint64_t token             = 0;
     SSize    size;
+    size_t   nativeColumnIndex = 0;
+    size_t   nativeRowIndex    = 0;
+    bool     floating          = false;
 };
 
 struct SWindowGridConfig {
-    double viewportWidth  = 0.0;
-    double viewportHeight = 0.0;
-    double margin         = 0.0;
-    double gap            = 0.0;
-    int    columns        = 0;
+    double     viewportWidth  = 0.0;
+    double     viewportHeight = 0.0;
+    double     margin         = 0.0;
+    double     gap            = 0.0;
+    int        columns        = 0;
+    EDirection direction      = EDirection::Right; // the workspace's native scroll direction
 };
 
 struct SOverviewTransition {
@@ -225,6 +230,10 @@ STapeLayout layoutTape(const STapeSpec& tape, SPoint origin, double crossExtent,
 SScene      buildScene(const std::vector<SWorkspaceSpec>& workspaces, int64_t activeWorkspaceID, const SSceneConfig& config);
 // One workspace's windows as a fixed grid that fits the viewport; columns <= 0 picks ceil(sqrt(n)).
 int         windowGridColumns(size_t count, int requestedColumns);
+// Grid reading order (left to right, then down) follows the tape as it appears on screen:
+// native columns in visual order for the scroll direction, column rows in native order,
+// floating windows last in their given order.
+std::vector<SWindowGridItem> orderWindowGridItems(std::vector<SWindowGridItem> items, EDirection direction);
 SScene      buildWindowGridScene(int64_t workspaceID, const std::vector<SWindowGridItem>& items, const SWindowGridConfig& config);
 double      initialPan(const SScene& scene, int64_t activeWorkspaceID, double viewportHeight);
 double      clampPan(const SScene& scene, double pan, double viewportHeight);
