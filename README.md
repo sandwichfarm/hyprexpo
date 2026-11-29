@@ -47,7 +47,7 @@ hyprctl version
 ```
 
 This development checkout pins Hyprland
-`ecbcfe6e36ab8e510d464bb2e72c550710563093`, upstream `main` after v0.57.0. Releases on `master` target v0.57.0, v0.57.1 and v0.57.2. For Hyprland-git, use the separate [development installation guide](docs/guides/development-installation.md).
+`3e65cda7b0ac61ce5913f27aac25aa0850145a09`, upstream `main` after v0.57.0. Releases on `master` target v0.57.0, v0.57.1 and v0.57.2. For Hyprland-git, use the separate [development installation guide](docs/guides/development-installation.md).
 For Nix-managed Hyprland, use the [Nix installation path](#nix).
 
 <a id="install"></a>
@@ -242,6 +242,40 @@ This development checkout's flake pins the upstream commit above, the same
 commit as its development target; the `master` flake pins v0.57.2. Input overrides must select a revision supported by
 the plugin source; a release input cannot make development APIs compatible. See [Nix installation](docs/getting-started/installation.md#nix)
 and the [aligned-input examples](docs/guides/development-installation.md#nix-consumer).
+
+### Omarchy
+
+[Omarchy](https://omarchy.org) runs Hyprland, so hyprexpo installs there the
+same way as on any Arch-based Hyprland setup: with [hyprpm](#hyprpm).
+
+hyprexpo is a Hyprland (compositor) plugin, not an Omarchy shell plugin. It is
+not installed with `omarchy plugin add` and is not listed on
+[plugins.omarchy.org](https://plugins.omarchy.org), which only carries QML
+plugins for `omarchy-shell`.
+
+1. Check that Omarchy's Hyprland is a [supported release](#1-check-compatibility)
+   with `hyprctl version`.
+2. Install the tools hyprpm needs to build plugins:
+
+   ```bash
+   sudo pacman -S --needed cmake meson cpio pkgconf git gcc
+   ```
+
+3. Install and enable hyprexpo as shown in [Install with hyprpm](#hyprpm).
+4. Load the plugin at login by adding this line to your Hyprland config in
+   `~/.config/hypr/`:
+
+   ```ini
+   exec-once = hyprpm reload -n
+   ```
+
+5. Add the [overview binding](#3-bind-and-open-the-overview) alongside your
+   other binds (Omarchy keeps them in `~/.config/hypr/bindings.conf`). If
+   **Super + G** is already taken in your setup, pick another key.
+
+When an Omarchy update upgrades Hyprland, run `hyprpm update` so hyprexpo is
+rebuilt against the new compositor. A build for the previous release will not
+load.
 
 ## Branches and Releases
 
