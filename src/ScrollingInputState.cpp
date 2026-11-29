@@ -44,7 +44,8 @@ bool targetExists(const SScene& scene, const SHitResult& target) {
 
 SDropSource dropSourceFor(const SScene& scene, const SHitResult& hit) {
     const auto count = std::ranges::count_if(scene.targets, [&](const auto& target) {
-        return target.workspaceID == hit.workspaceID && target.nativeColumnIndex == hit.columnIndex;
+        // Window grid floating targets have no native column; never count them as column mates.
+        return target.workspaceID == hit.workspaceID && !target.floating && target.nativeColumnIndex == hit.columnIndex;
     });
     return {.workspaceID = hit.workspaceID, .columnIndex = hit.columnIndex, .rowIndex = hit.rowIndex, .sourceColumnWillDisappear = count == 1};
 }

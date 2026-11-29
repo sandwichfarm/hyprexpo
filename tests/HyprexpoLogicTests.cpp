@@ -399,6 +399,24 @@ void checkWindowGridScene() {
         expect(!targetDraggable(scene, {.kind = EHitKind::Target, .workspaceID = 7, .targetToken = 99}) &&
                    targetDraggable(scene, {.kind = EHitKind::Target, .workspaceID = 7, .targetToken = 10}),
                "only tiled previews start a drag");
+
+        // End to end through the input state machine: the floating window (native column 0 by
+        // default) must not make column 0's lone window look like it shares its column.
+        const SInputContext gridInput{.scene = &scene, .monitor = {.position = {}, .logicalSize = {1920.0, 1200.0}, .pixelSize = {1920.0, 1200.0}, .scale = 1.0}, .pan = 0.0, .viewportHeight = 1200.0,
+                                      .dragThreshold = 12.0, .dragEnabled = true, .gridDropSides = true};
+        const auto source = find(10);
+        const Hyprexpo::SPoint start{source.box.x + source.box.w / 2.0, source.box.y + source.box.h / 2.0};
+        auto       input  = transitionInput({}, {.kind = EInputKind::MouseButton, .globalLogicalPoint = start, .button = BTN_LEFT, .pressed = true}, gridInput);
+        input             = transitionInput(input.state, {.kind = EInputKind::MouseMove, .globalLogicalPoint = leftSide}, gridInput);
+        expect(input.effects.beginDrag && input.state.dragSource.columnIndex == 0 && input.state.dragSource.sourceColumnWillDisappear,
+               "a lone tiled window in column 0 keeps sourceColumnWillDisappear next to a floating window");
+        input = transitionInput(input.state, {.kind = EInputKind::MouseButton, .globalLogicalPoint = leftSide, .button = BTN_LEFT, .pressed = false}, gridInput);
+        expect(input.effects.finishDrag && input.effects.dropIntent && input.effects.dropIntent->adjustedColumnIndex == (back ? 2 : 1),
+               "the drag through the input state machine lands on the same column as the pure resolver");
+
+        const auto floatingStart = transitionInput({}, {.kind = EInputKind::MouseButton, .globalLogicalPoint = {floating.box.x + 2.0, floating.box.y + 2.0}, .button = BTN_LEFT, .pressed = true}, gridInput);
+        const auto floatingMove  = transitionInput(floatingStart.state, {.kind = EInputKind::MouseMove, .globalLogicalPoint = leftSide}, gridInput);
+        expect(!floatingMove.effects.beginDrag && floatingMove.state.mode == EInputMode::MousePressPending, "pressing a floating preview never starts a drag");
     }
 }
 

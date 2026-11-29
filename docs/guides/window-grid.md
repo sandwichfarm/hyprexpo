@@ -80,14 +80,19 @@ order. A blue bar shows where it will land:
 
 | drop on | result |
 | --- | --- |
-| left or right quarter of a preview | a new column on that screen side of the preview's column |
-| upper or lower middle of a preview | stacks into that preview's column, above or below it |
+| left or right quarter of a preview | a new column just before or after the preview's column in grid order |
+| upper or lower middle of a preview | joins the preview's column, just before or after it in grid order |
 | the window itself, a floating preview or the background | nothing moves |
 
-Sides are read on screen, so a drop on the left always lands the window to the
-left in the tape whatever `scrolling:direction` is. Floating previews can be
-selected but not dragged. A drag that started before the window list changed is
-dropped without moving anything.
+Both rows follow the grid's reading order, which is the tape's on-screen order,
+whatever `scrolling:direction` is. On a `right` or `left` tape "before" is to
+the left for a new column and above for a stacked window; on an `up` or `down`
+tape it is above for a new column and to the left for a stacked window.
+
+Floating previews can be selected but not dragged. Grouped, maximized and
+fullscreen windows cannot be moved: the drop is rejected and the grid redraws
+unchanged, the same as on the tape. A drag that started before the window list
+changed is dropped without moving anything.
 
 ## Two-step key: windows first, then workspaces
 
