@@ -331,6 +331,93 @@ void checkWindowGridScene() {
 
     const auto empty = buildWindowGridScene(6, {}, config);
     expect(empty.valid && empty.targets.empty() && empty.workspaces.front().kind == EWorkspaceKind::Empty, "an empty workspace still opens an empty window grid");
+
+    // Columns 0..2, column 1 holds two windows, plus one floating window.
+    const std::vector<SWindowGridItem> tape{
+        {.token = 10, .size = {800, 600}, .nativeColumnIndex = 0, .nativeRowIndex = 0},
+        {.token = 20, .size = {800, 600}, .nativeColumnIndex = 1, .nativeRowIndex = 0},
+        {.token = 21, .size = {800, 600}, .nativeColumnIndex = 1, .nativeRowIndex = 1},
+        {.token = 30, .size = {800, 600}, .nativeColumnIndex = 2, .nativeRowIndex = 0},
+        {.token = 99, .size = {400, 300}, .floating = true},
+    };
+    const auto tokens = [](const SScene& scene) {
+        std::vector<uint64_t> result;
+        for (const auto& target : scene.targets)
+            result.push_back(target.token);
+        return result;
+    };
+    const std::vector<uint64_t> forward{10, 20, 21, 30, 99};
+    const std::vector<uint64_t> backward{30, 20, 21, 10, 99};
+    for (const auto direction : {EDirection::Right, EDirection::Down, EDirection::Left, EDirection::Up}) {
+        auto directed      = config;
+        directed.direction = direction;
+        const auto scene   = buildWindowGridScene(7, tape, directed);
+        const bool back    = direction == EDirection::Left || direction == EDirection::Up;
+        expect(scene.valid && tokens(scene) == (back ? backward : forward),
+               back ? "left and up tapes list their on-screen first column (the highest native index) first" : "right and down tapes list native column 0 first");
+        expect(scene.workspaces.front().direction == direction, "the window grid workspace keeps the tape's native direction");
+        const auto column1 = std::ranges::find(scene.targets, 21, &SSceneTarget::token);
+        expect(column1 != scene.targets.end() && column1->nativeColumnIndex == 1 && column1->nativeRowIndex == 1 && !column1->floating,
+               "window grid targets carry their real native column and row");
+        expect(scene.targets.back().floating, "floating windows stay last and are marked floating");
+        // Five previews in three columns: the partial last row still reads left to right.
+        expect(scene.targets[3].box.y > scene.targets[0].box.y && scene.targets[3].box.x < scene.targets[4].box.x, "the partial last row continues the reading order");
+
+        // Drag column 0's window (token 10) against column 2's window (token 30).
+        const auto  find   = [&scene](uint64_t token) { return *std::ranges::find(scene.targets, token, &SSceneTarget::token); };
+        const auto  anchor = find(30);
+        const SDropSource lone{.workspaceID = 7, .columnIndex = 0, .rowIndex = 0, .sourceColumnWillDisappear = true};
+        const Hyprexpo::SPoint leftSide{anchor.box.x + anchor.box.w * 0.05, anchor.box.y + anchor.box.h / 2.0};
+        const Hyprexpo::SPoint rightSide{anchor.box.x + anchor.box.w * 0.95, anchor.box.y + anchor.box.h / 2.0};
+        const auto   onLeft  = resolveWindowGridDrop(scene, lone, leftSide, 0.0);
+        const auto   onRight = resolveWindowGridDrop(scene, lone, rightSide, 0.0);
+        // Native placement that puts the window on that screen side of column 2.
+        expect(onLeft.kind == (back ? EDropKind::NewColumnAfter : EDropKind::NewColumnBefore) && onLeft.anchorToken == 30 && !onLeft.anchorTrailing,
+               "a drop on a preview's left quarter lands the window on its screen-left side in every direction");
+        expect(onRight.kind == (back ? EDropKind::NewColumnBefore : EDropKind::NewColumnAfter) && onRight.anchorTrailing,
+               "a drop on a preview's right quarter lands the window on its screen-right side in every direction");
+        expect(onLeft.adjustedColumnIndex == (back ? 2 : 1) && onRight.adjustedColumnIndex == (back ? 1 : 2),
+               "grid drop column indices account for the lone source column disappearing");
+
+        const Hyprexpo::SPoint below{anchor.box.x + anchor.box.w / 2.0, anchor.box.y + anchor.box.h * 0.75};
+        const auto   stacked = resolveWindowGridDrop(scene, lone, below, 0.0);
+        expect(stacked.kind == EDropKind::ExistingColumn && stacked.columnIndex == 2 && stacked.adjustedColumnIndex == 1 && stacked.rowIndex == 1 && stacked.anchorTrailing,
+               "a drop on a preview's lower middle stacks the window below it in that column");
+
+        // Column 2's lone window dropped beside its own visual neighbour stays put.
+        const auto        self = find(30);
+        const SDropSource own{.workspaceID = 7, .columnIndex = 2, .rowIndex = 0, .sourceColumnWillDisappear = true};
+        expect(resolveWindowGridDrop(scene, own, {self.box.x + self.box.w * 0.05, self.box.y + 1.0}, 0.0).kind == EDropKind::NoOp &&
+                   resolveWindowGridDrop(scene, own, {self.box.x + self.box.w * 0.95, self.box.y + 1.0}, 0.0).kind == EDropKind::NoOp &&
+                   resolveWindowGridDrop(scene, own, {self.box.x + self.box.w / 2.0, self.box.y + self.box.h / 2.0}, 0.0).kind == EDropKind::NoOp,
+               "a lone window dropped on itself is a no-op");
+
+        const auto floating = find(99);
+        expect(resolveWindowGridDrop(scene, lone, {floating.box.x + 2.0, floating.box.y + 2.0}, 0.0).kind == EDropKind::Invalid,
+               "a floating preview is never a drop anchor");
+        expect(resolveWindowGridDrop(scene, lone, {2.0, 2.0}, 0.0).kind == EDropKind::Invalid, "the grid background is never a drop target");
+        expect(!targetDraggable(scene, {.kind = EHitKind::Target, .workspaceID = 7, .targetToken = 99}) &&
+                   targetDraggable(scene, {.kind = EHitKind::Target, .workspaceID = 7, .targetToken = 10}),
+               "only tiled previews start a drag");
+
+        // End to end through the input state machine: the floating window (native column 0 by
+        // default) must not make column 0's lone window look like it shares its column.
+        const SInputContext gridInput{.scene = &scene, .monitor = {.position = {}, .logicalSize = {1920.0, 1200.0}, .pixelSize = {1920.0, 1200.0}, .scale = 1.0}, .pan = 0.0, .viewportHeight = 1200.0,
+                                      .dragThreshold = 12.0, .dragEnabled = true, .gridDropSides = true};
+        const auto source = find(10);
+        const Hyprexpo::SPoint start{source.box.x + source.box.w / 2.0, source.box.y + source.box.h / 2.0};
+        auto       input  = transitionInput({}, {.kind = EInputKind::MouseButton, .globalLogicalPoint = start, .button = BTN_LEFT, .pressed = true}, gridInput);
+        input             = transitionInput(input.state, {.kind = EInputKind::MouseMove, .globalLogicalPoint = leftSide}, gridInput);
+        expect(input.effects.beginDrag && input.state.dragSource.columnIndex == 0 && input.state.dragSource.sourceColumnWillDisappear,
+               "a lone tiled window in column 0 keeps sourceColumnWillDisappear next to a floating window");
+        input = transitionInput(input.state, {.kind = EInputKind::MouseButton, .globalLogicalPoint = leftSide, .button = BTN_LEFT, .pressed = false}, gridInput);
+        expect(input.effects.finishDrag && input.effects.dropIntent && input.effects.dropIntent->adjustedColumnIndex == (back ? 2 : 1),
+               "the drag through the input state machine lands on the same column as the pure resolver");
+
+        const auto floatingStart = transitionInput({}, {.kind = EInputKind::MouseButton, .globalLogicalPoint = {floating.box.x + 2.0, floating.box.y + 2.0}, .button = BTN_LEFT, .pressed = true}, gridInput);
+        const auto floatingMove  = transitionInput(floatingStart.state, {.kind = EInputKind::MouseMove, .globalLogicalPoint = leftSide}, gridInput);
+        expect(!floatingMove.effects.beginDrag && floatingMove.state.mode == EInputMode::MousePressPending, "pressing a floating preview never starts a drag");
+    }
 }
 
 void checkScrollingRefreshFocus() {
@@ -502,6 +589,60 @@ void checkScrollingOverviewTransition() {
     expect(near(transitionForSwipe(false, 50.0, 100.0), 0.5), "opening swipe advances transition progress");
     expect(near(transitionForSwipe(true, 50.0, 100.0), 0.5), "closing swipe reverses transition progress");
     expect(near(transitionForSwipe(false, 500.0, 100.0), 1.0) && near(transitionForSwipe(true, 500.0, 100.0), 0.0), "swipe transition progress clamps at both animation endpoints");
+}
+
+void checkOverviewSessionKinds() {
+    using namespace Hyprexpo;
+    using enum EOverviewModePreference;
+    constexpr auto Classic   = EWorkspaceLayoutKind::Classic;
+    constexpr auto ScrollingLayout = EWorkspaceLayoutKind::Scrolling;
+    using enum EOverviewSessionKind;
+
+    expect(resolveOverviewSessionKind(Auto, ScrollingLayout, false) == ScrollingTape, "auto on a scrolling workspace opens the scrolling tape");
+    expect(resolveOverviewSessionKind(Windows, ScrollingLayout, false) == ScrollingWindowGrid, "windows on a scrolling workspace opens the window grid");
+    expect(resolveOverviewSessionKind(Grid, ScrollingLayout, false) == WorkspaceGrid, "grid preference overrides scrolling detection");
+    expect(resolveOverviewSessionKind(Windows, Classic, false) == WorkspaceGrid, "windows on a classic workspace never opens a window grid");
+    expect(resolveOverviewSessionKind(Auto, Classic, false) == WorkspaceGrid, "auto on a classic workspace opens the workspace grid");
+    for (const auto preference : {Auto, Grid, Windows})
+        for (const auto layout : {Classic, ScrollingLayout})
+            expect(resolveOverviewSessionKind(preference, layout, true) == WorkspaceGrid, "a forced workspace grid wins over every preference and layout");
+
+    expect(sessionKindIsScrolling(ScrollingTape) && sessionKindIsScrolling(ScrollingWindowGrid) && !sessionKindIsScrolling(WorkspaceGrid),
+           "scrolling session kinds are the tape and the window grid");
+    expect(sessionKindEscalatesOnNext(ScrollingWindowGrid) && !sessionKindEscalatesOnNext(ScrollingTape) && !sessionKindEscalatesOnNext(WorkspaceGrid),
+           "only the window grid escalates on expo next");
+
+    expect(expoNextAction(false, false) == EExpoNextAction::OpenOverview && expoNextAction(false, true) == EExpoNextAction::OpenOverview,
+           "expo next opens the overview when none is open");
+    expect(expoNextAction(true, true) == EExpoNextAction::EscalateWindowGrids, "expo next escalates open window grids");
+    expect(expoNextAction(true, false) == EExpoNextAction::NoOp, "expo next does nothing once the workspace grid is showing");
+
+    expect(!numberKeySelectsVisibleIndex(ENumberKeyMode::Passthrough, ScrollingWindowGrid), "passthrough digits still pass through a window grid");
+    expect(numberKeySelectsVisibleIndex(ENumberKeyMode::Workspace, ScrollingWindowGrid), "workspace-mode digits pick numbered windows in a window grid");
+    expect(!numberKeySelectsVisibleIndex(ENumberKeyMode::Workspace, WorkspaceGrid) && !numberKeySelectsVisibleIndex(ENumberKeyMode::Workspace, ScrollingTape),
+           "workspace-mode digits keep selecting workspaces outside a window grid");
+    expect(numberKeySelectsVisibleIndex(ENumberKeyMode::Index, WorkspaceGrid) && numberKeySelectsVisibleIndex(ENumberKeyMode::Index, ScrollingTape),
+           "index mode selects visible positions in every session kind");
+
+    expect(overviewSessionKindName(WorkspaceGrid) == "workspace-grid" && overviewSessionKindName(ScrollingTape) == "scrolling-tape" &&
+               overviewSessionKindName(ScrollingWindowGrid) == "scrolling-window-grid",
+           "session kinds have stable diagnostic names");
+}
+
+void checkPresentationTraits() {
+    using namespace Hyprexpo::Scrolling;
+
+    const auto tape = presentationTraits(EScenePresentation::Tape);
+    expect(tape.siblingWorkspaceRows && tape.terminalRow && tape.dragEnabled && !tape.numberBadges && !tape.indexSelectsTargets && !tape.floatingTargetsNavigable,
+           "the tape shows every workspace row, offers positional drag and selects rows by index");
+    const auto grid = presentationTraits(EScenePresentation::WindowGrid);
+    expect(!grid.siblingWorkspaceRows && !grid.terminalRow && grid.dragEnabled && grid.gridDropSides && grid.numberBadges && grid.indexSelectsTargets && grid.floatingTargetsNavigable,
+           "the window grid shows one workspace, drags by screen side, numbers its windows and makes floating windows selectable");
+    expect(!tape.gridDropSides, "the tape keeps drop sides on its native axis");
+    expect(presentationForSessionKind(Hyprexpo::EOverviewSessionKind::ScrollingWindowGrid) == EScenePresentation::WindowGrid &&
+               presentationForSessionKind(Hyprexpo::EOverviewSessionKind::ScrollingTape) == EScenePresentation::Tape &&
+               presentationForSessionKind(Hyprexpo::EOverviewSessionKind::WorkspaceGrid) == EScenePresentation::Tape,
+           "only the window-grid session kind selects the window-grid presentation");
 }
 
 void checkTileRoundingRules() {
@@ -1453,6 +1594,8 @@ int main() {
     checkScrollingTouchAndResetState();
     checkScrollingMutationTransactions();
     checkScrollingMutationFocusAndMembership();
+    checkOverviewSessionKinds();
+    checkPresentationTraits();
 
     // --- global multi-monitor geometry ---
     {

@@ -108,6 +108,7 @@ struct SInputContext {
     double           viewportHeight = 0.0;
     double           dragThreshold = 12.0;
     bool             dragEnabled   = true;
+    bool             gridDropSides = false;
 };
 
 struct SParsedInputStep {

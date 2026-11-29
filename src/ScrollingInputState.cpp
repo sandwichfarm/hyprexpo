@@ -44,7 +44,8 @@ bool targetExists(const SScene& scene, const SHitResult& target) {
 
 SDropSource dropSourceFor(const SScene& scene, const SHitResult& hit) {
     const auto count = std::ranges::count_if(scene.targets, [&](const auto& target) {
-        return target.workspaceID == hit.workspaceID && target.nativeColumnIndex == hit.columnIndex;
+        // Window grid floating targets have no native column; never count them as column mates.
+        return target.workspaceID == hit.workspaceID && !target.floating && target.nativeColumnIndex == hit.columnIndex;
     });
     return {.workspaceID = hit.workspaceID, .columnIndex = hit.columnIndex, .rowIndex = hit.rowIndex, .sourceColumnWillDisappear = count == 1};
 }
@@ -55,7 +56,7 @@ std::optional<SDropIntent> dropAt(const SInputState& state, const SInputContext&
     const auto local = monitorLocalPoint(globalPoint, context.monitor);
     if (!local)
         return std::nullopt;
-    return resolveDrop(*context.scene, state.dragSource, *local, context.pan);
+    return context.gridDropSides ? resolveWindowGridDrop(*context.scene, state.dragSource, *local, context.pan) : resolveDrop(*context.scene, state.dragSource, *local, context.pan);
 }
 
 SInputState idleState() {
@@ -295,7 +296,7 @@ SInputTransition transitionInput(const SInputState& state, const SInputEvent& ev
         }
 
         const double distance = std::hypot(event.globalLogicalPoint.x - state.pressGlobalPoint.x, event.globalLogicalPoint.y - state.pressGlobalPoint.y);
-        if (state.mode == EInputMode::MousePressPending && context.dragEnabled && distance >= context.dragThreshold) {
+        if (state.mode == EInputMode::MousePressPending && context.dragEnabled && distance >= context.dragThreshold && targetDraggable(*context.scene, state.pressed)) {
             result.state.mode = EInputMode::WindowDrag;
             result.state.dragSource = dropSourceFor(*context.scene, state.pressed);
             result.effects.beginDrag = true;
@@ -400,7 +401,7 @@ SInputTransition transitionInput(const SInputState& state, const SInputEvent& ev
             result.effects.panDelta = next - context.pan;
         } else {
             const double distance = std::hypot(event.globalLogicalPoint.x - state.pressGlobalPoint.x, event.globalLogicalPoint.y - state.pressGlobalPoint.y);
-            if (state.mode == EInputMode::TouchPressPending && context.dragEnabled && distance >= context.dragThreshold) {
+            if (state.mode == EInputMode::TouchPressPending && context.dragEnabled && distance >= context.dragThreshold && targetDraggable(*context.scene, state.pressed)) {
                 result.state.mode = EInputMode::WindowDrag;
                 result.state.dragSource = dropSourceFor(*context.scene, state.pressed);
                 result.effects.beginDrag = true;
