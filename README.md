@@ -47,7 +47,7 @@ hyprctl version
 ```
 
 This development checkout pins Hyprland
-`ecbcfe6e36ab8e510d464bb2e72c550710563093`, upstream `main` after v0.57.0. Releases on `master` target v0.57.0, v0.57.1 and v0.57.2. For Hyprland-git, use the separate [development installation guide](docs/guides/development-installation.md).
+`3e65cda7b0ac61ce5913f27aac25aa0850145a09`, upstream `main` after v0.57.0. Releases on `master` target v0.57.0, v0.57.1 and v0.57.2. For Hyprland-git, use the separate [development installation guide](docs/guides/development-installation.md).
 For Nix-managed Hyprland, use the [Nix installation path](#nix).
 
 <a id="install"></a>

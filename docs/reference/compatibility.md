@@ -88,7 +88,7 @@ See [feature integration](./feature-integration.md) for the historical integrati
 checkpoints, release revalidation and remaining test boundaries.
 
 The `master` flake pins Hyprland v0.57.2 (`11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947`).
-This development checkout pins `ecbcfe6e36ab8e510d464bb2e72c550710563093`, its development target. Nix users should keep the plugin's
+This development checkout pins `3e65cda7b0ac61ce5913f27aac25aa0850145a09`, its development target. Nix users should keep the plugin's
 Hyprland input aligned with their system input through `default.nix` and the
 Hyprland plugin packaging path. Overrides must select a supported release;
 following an arbitrary development revision is not a compatibility guarantee.
