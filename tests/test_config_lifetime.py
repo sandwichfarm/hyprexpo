@@ -14,12 +14,22 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 LOOKUP = re.compile(
     r'(?P<declaration>(?:static\s+)?auto[^\n;]*?\b(?P<name>P[A-Z0-9_]+)\s*='
-    r'\s*\(Hyprlang::(?P<kind>INT|FLOAT|STRING)[^;]*?'
+    r'\s*\(Config::(?P<kind>INTEGER|FLOAT|STRING)[^;]*?'
     r'getConfigValue\(PHANDLE,\s*"(?P<key>[^"]+)"\)->getDataStaticPtr\(\);)'
 )
 
 
 class ConfigLifetimeTests(unittest.TestCase):
+    def test_sources_do_not_depend_on_hyprlang_types(self):
+        # Hyprland development no longer ships or includes hyprlang.hpp (#16889).
+        offenders = [
+            str(path.relative_to(ROOT)) + ":" + str(number)
+            for path in sorted((ROOT / "src").glob("*.[ch]pp"))
+            for number, line in enumerate(path.read_text().splitlines(), 1)
+            if "Hyprlang::" in line or "<hyprlang.hpp>" in line
+        ]
+        self.assertEqual(offenders, [])
+
     def test_readers_observe_reregistered_values_without_reloading_the_image(self):
         readers, keys = [], {}
         for filename in ("Overview.cpp", "OverviewRender.cpp", "OverviewInteraction.cpp"):
@@ -38,21 +48,19 @@ class ConfigLifetimeTests(unittest.TestCase):
 #include <memory>
 #include <string>
 #include <vector>
-namespace Hyprlang { using INT = int64_t; using FLOAT = float; using STRING = const char*; }
+namespace Config { using INTEGER = int64_t; using FLOAT = float; using STRING = std::string; }
 void* PHANDLE = nullptr;
 struct Value {
     std::string kind;
-    Hyprlang::INT integer = 0;
-    Hyprlang::INT* integerPtr = &integer;
-    Hyprlang::FLOAT floating = 0;
-    Hyprlang::FLOAT* floatingPtr = &floating;
-    std::string storage;
-    Hyprlang::STRING string = nullptr;
+    Config::INTEGER integer = 0;
+    Config::INTEGER* integerPtr = &integer;
+    Config::FLOAT floating = 0;
+    Config::FLOAT* floatingPtr = &floating;
+    Config::STRING string;
     void set(int generation) {
         integer = generation;
         floating = generation;
-        storage = std::string(128, 'a' + generation);
-        string = storage.c_str();
+        string = std::string(128, 'a' + generation);
     }
     void* getDataStaticPtr() {
         if (kind == "STRING") return &string;
