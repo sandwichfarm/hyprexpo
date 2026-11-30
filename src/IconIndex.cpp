@@ -2,8 +2,11 @@
 
 #include "HyprexpoLogic.hpp"
 
+#include <algorithm>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -45,13 +48,14 @@ bool isIconFile(const fs::path& path) {
     return path.extension() == ".svg" || path.extension() == ".png";
 }
 
-// Scalable art first, then the largest bitmap (size taken from an "NxN" directory in the path).
+// Vector art first, then the largest size (taken from an "NxN" directory in the path); an svg outside
+// a sized directory (e.g. "scalable") beats any sized one.
 int iconScore(const fs::path& path) {
-    if (path.extension() == ".svg")
-        return 1 << 20;
     int size = 0;
     for (const auto& part : path)
         size = std::max(size, std::atoi(part.c_str()));
+    if (path.extension() == ".svg")
+        return (1 << 20) + (size > 0 ? size : 1 << 16);
     return size;
 }
 
@@ -59,6 +63,72 @@ void keepBest(std::unordered_map<std::string, fs::path>& files, const fs::path& 
     auto [it, inserted] = files.try_emplace(candidate.stem().string(), candidate);
     if (!inserted && iconScore(candidate) > iconScore(it->second))
         it->second = candidate;
+}
+
+// Walks a theme directory, following directory symlinks: overlay themes such as Papirus-Dark link most
+// size directories into their base theme. Each real directory is walked once (per `seen`), which also
+// stops link cycles; real directories are taken before links to them, so paths stay the plain ones.
+void indexThemeDir(const fs::path& root, std::unordered_set<std::string>& seen, std::unordered_map<std::string, fs::path>& files) {
+    std::deque<fs::path> pending{root};
+    while (!pending.empty()) {
+        const fs::path dir = std::move(pending.front());
+        pending.pop_front();
+
+        std::error_code ec;
+        const auto      canonical = fs::canonical(dir, ec);
+        if (ec || !seen.insert(canonical.string()).second)
+            continue;
+
+        std::vector<std::pair<bool, fs::path>> subdirs; // (is a link, path)
+        for (auto it = fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::directory_iterator{}; it.increment(ec)) {
+            const auto&     entry = *it;
+            std::error_code entryError;
+            if (entry.is_directory(entryError))
+                subdirs.emplace_back(entry.is_symlink(entryError), entry.path());
+            else if (isIconFile(entry.path()) && entry.is_regular_file(entryError))
+                keepBest(files, entry.path());
+        }
+        std::ranges::sort(subdirs);
+        for (auto& subdir : subdirs)
+            pending.push_back(std::move(subdir.second));
+    }
+}
+
+// Appends `theme` and then its Inherits= parents depth-first (from the first index.theme found across the
+// bases), each once; hicolor is only noted, since it always goes last.
+void addThemeAndParents(const std::string& theme, const std::vector<fs::path>& bases, std::vector<std::string>& order, bool& hicolor) {
+    if (theme == "hicolor") {
+        hicolor = true;
+        return;
+    }
+    if (theme.empty() || fs::path{theme}.has_parent_path() || std::ranges::find(order, theme) != order.end())
+        return;
+    order.push_back(theme);
+
+    for (const auto& base : bases) {
+        std::error_code ec;
+        const auto      indexFile = base / theme / "index.theme";
+        if (!fs::is_regular_file(indexFile, ec))
+            continue;
+        const auto parents = iniGroup(indexFile, "Icon Theme")["Inherits"];
+        for (size_t start = 0; start <= parents.size();) {
+            const size_t end = std::min(parents.find(',', start), parents.size());
+            addThemeAndParents(trimString(parents.substr(start, end - start)), bases, order, hicolor);
+            start = end + 1;
+        }
+        return;
+    }
+}
+
+// The themes in icon lookup order: each theme followed by its Inherits chain, hicolor last.
+std::vector<std::string> themeLookupOrder(const std::vector<std::string>& themes, const std::vector<fs::path>& bases) {
+    std::vector<std::string> order;
+    bool                     hicolor = false;
+    for (const auto& theme : themes)
+        addThemeAndParents(theme, bases, order, hicolor);
+    if (hicolor)
+        order.emplace_back("hicolor");
+    return order;
 }
 
 }
@@ -157,19 +227,11 @@ void CIconIndex::indexIconFiles(const SIconSources& sources) {
     for (const auto& dir : sources.dataDirs)
         bases.push_back(dir / "icons");
 
-    // shortcut: a theme's Inherits chain isn't followed; the GTK theme, hicolor and pixmaps cover most apps.
-    for (const auto& theme : sources.themes) {
-        auto& files = m_filesByTier.emplace_back();
-        for (const auto& base : bases) {
-            std::error_code ec;
-            for (auto it = fs::recursive_directory_iterator(base / theme, fs::directory_options::skip_permission_denied, ec);
-                 !ec && it != fs::recursive_directory_iterator{}; it.increment(ec)) {
-                const auto&     entry = *it;
-                std::error_code entryError;
-                if (isIconFile(entry.path()) && entry.is_regular_file(entryError))
-                    keepBest(files, entry.path());
-            }
-        }
+    for (const auto& theme : themeLookupOrder(sources.themes, bases)) {
+        auto&                           files = m_filesByTier.emplace_back();
+        std::unordered_set<std::string> seen; // per theme, so one installed under several bases is walked once
+        for (const auto& base : bases)
+            indexThemeDir(base / theme, seen, files);
     }
 
     auto& pixmaps = m_filesByTier.emplace_back();

@@ -1448,6 +1448,41 @@ int main() {
             expect(false, "malformed icon paths must not throw into the renderer");
         }
 
+        // Papirus-Dark style overlay: most size dirs are symlinks into the base theme (#193).
+        write("overlay/icons/Base/48x48/apps/foot.svg");
+        write("overlay/icons/Base/48x48/apps/base-only.svg");
+        write("overlay/icons/Dark/index.theme", "[Icon Theme]\nName=Dark\nInherits=Parent,hicolor\n");
+        write("overlay/icons/Dark/16x16/apps/foot.svg");
+        write("overlay/icons/Dark/16x16/apps/dark-only.svg");
+        write("overlay/icons/Parent/index.theme", "[Icon Theme]\nInherits=Dark,Grandparent\n");
+        write("overlay/icons/Parent/48x48/apps/parent-only.png");
+        write("overlay/icons/Grandparent/scalable/apps/grand-only.svg");
+        write("overlay/icons/hicolor/48x48/apps/foot.png");
+        write("overlay/icons/hicolor/48x48/apps/base-only.png");
+        write("overlay/icons/hicolor/48x48/apps/grand-only.png");
+        fs::create_directory_symlink("../Base/48x48", ROOT / "overlay/icons/Dark/48x48");
+        fs::create_directory_symlink("16x16", ROOT / "overlay/icons/Dark/16x16@2x");
+        fs::create_directory_symlink("..", ROOT / "overlay/icons/Dark/16x16/apps/up");
+        fs::create_directory_symlink("missing-dir", ROOT / "overlay/icons/Dark/dangling");
+        fs::create_symlink("missing.svg", ROOT / "overlay/icons/Dark/16x16/apps/dangling.svg");
+        fs::create_symlink("self.svg", ROOT / "overlay/icons/Dark/16x16/apps/self.svg");
+        try {
+            const Hyprexpo::CIconIndex OVERLAY({
+                .dataDirs = {ROOT / "overlay"},
+                .iconDirs = {},
+                .themes   = {"Dark", "hicolor"},
+            });
+            auto overlayIcon = [&](const std::string& name) { return OVERLAY.iconFor(name).value_or(fs::path{}).lexically_relative(ROOT).string(); };
+            expect(overlayIcon("base-only") == "overlay/icons/Dark/48x48/apps/base-only.svg", "symlinked size dirs of the GTK theme are indexed before hicolor");
+            expect(overlayIcon("foot") == "overlay/icons/Dark/48x48/apps/foot.svg", "the larger of two same-theme svgs wins");
+            expect(overlayIcon("dark-only") == "overlay/icons/Dark/16x16/apps/dark-only.svg", "real overlay dirs are still indexed");
+            expect(overlayIcon("parent-only") == "overlay/icons/Parent/48x48/apps/parent-only.png", "Inherits themes are searched");
+            expect(overlayIcon("grand-only") == "overlay/icons/Grandparent/scalable/apps/grand-only.svg", "Inherits is followed transitively and beats hicolor");
+            expect(!OVERLAY.iconFor("dangling") && !OVERLAY.iconFor("self"), "broken icon links are skipped");
+        } catch (const fs::filesystem_error&) {
+            expect(false, "symlinked icon theme dirs must not throw into the renderer");
+        }
+
         fs::remove_all(ROOT);
     }
 
