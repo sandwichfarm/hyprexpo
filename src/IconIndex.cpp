@@ -52,8 +52,12 @@ bool isIconFile(const fs::path& path) {
 // a sized directory (e.g. "scalable") beats any sized one.
 int iconScore(const fs::path& path) {
     int size = 0;
-    for (const auto& part : path)
-        size = std::max(size, std::atoi(part.c_str()));
+    for (const auto& part : path) {
+        const std::string name = part.string(); // only "NxN" / "NxN@2x" components, not e.g. a hash-named dir
+        const size_t      x    = name.find('x');
+        if (x != std::string::npos && x > 0 && std::all_of(name.begin(), name.begin() + x, [](char c) { return c >= '0' && c <= '9'; }))
+            size = std::max(size, std::atoi(name.c_str()));
+    }
     if (path.extension() == ".svg")
         return (1 << 20) + (size > 0 ? size : 1 << 16);
     return size;
@@ -101,7 +105,7 @@ void addThemeAndParents(const std::string& theme, const std::vector<fs::path>& b
         hicolor = true;
         return;
     }
-    if (theme.empty() || fs::path{theme}.has_parent_path() || std::ranges::find(order, theme) != order.end())
+    if (theme.empty() || theme == "." || theme == ".." || fs::path{theme}.has_parent_path() || std::ranges::find(order, theme) != order.end())
         return;
     order.push_back(theme);
 

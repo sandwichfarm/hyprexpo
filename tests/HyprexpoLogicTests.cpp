@@ -1456,7 +1456,10 @@ int main() {
         write("overlay/icons/Dark/16x16/apps/dark-only.svg");
         write("overlay/icons/Parent/index.theme", "[Icon Theme]\nInherits=Dark,Grandparent\n");
         write("overlay/icons/Parent/48x48/apps/parent-only.png");
+        write("overlay/icons/Grandparent/index.theme", "[Icon Theme]\nInherits=..,.\n");
         write("overlay/icons/Grandparent/scalable/apps/grand-only.svg");
+        write("overlay/icons/Grandparent/48x48/apps/grand-only.svg");
+        write("overlay/icons/stray/48x48/apps/stray-only.svg");
         write("overlay/icons/hicolor/48x48/apps/foot.png");
         write("overlay/icons/hicolor/48x48/apps/base-only.png");
         write("overlay/icons/hicolor/48x48/apps/grand-only.png");
@@ -1479,6 +1482,7 @@ int main() {
             expect(overlayIcon("parent-only") == "overlay/icons/Parent/48x48/apps/parent-only.png", "Inherits themes are searched");
             expect(overlayIcon("grand-only") == "overlay/icons/Grandparent/scalable/apps/grand-only.svg", "Inherits is followed transitively and beats hicolor");
             expect(!OVERLAY.iconFor("dangling") && !OVERLAY.iconFor("self"), "broken icon links are skipped");
+            expect(!OVERLAY.iconFor("stray-only"), "Inherits=.. cannot walk the whole icon base");
         } catch (const fs::filesystem_error&) {
             expect(false, "symlinked icon theme dirs must not throw into the renderer");
         }
