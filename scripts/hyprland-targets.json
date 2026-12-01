@@ -16,12 +16,12 @@
   "development": [
     {
       "name": "hyprland-git",
-      "rev": "0aa6745f705f2c4b0a5004eb019ef76e5bbdb426"
+      "rev": "ed339718c7570eccb0ee5e79d60a4932132c4b22"
     }
   ],
   "tracker": {
     "repository": "sandwichfarm/hyprexpo",
-    "number": 123,
+    "number": 191,
     "base": "master",
     "head": "hyprland-git"
   }
