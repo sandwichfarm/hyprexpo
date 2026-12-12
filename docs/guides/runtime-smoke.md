@@ -85,6 +85,27 @@ Nested test binds:
 The public site and docs should not claim full release readiness until this runtime smoke gate has been completed for the intended release artifact.
 :::
 
+## Fixed-grid wheel navigation
+
+1. Open on workspace 1 with `overview_mode = grid`, `workspace_method = first 1`,
+   `columns = 3`, `rows = 3`, `grid_scroll = 1` and `show_workspace_numbers = 1`.
+   With no wheel bindings, scroll down twice and back up. Verify 1–9, 4–12,
+   7–15 and back, with no desktop frame or change of active workspace.
+2. Scroll down once, click 11 and reopen. Expect 4–12. Scroll up and cancel
+   with 11 offscreen. Verify workspace 11 and the original submap.
+3. Set `grid_scroll_rows = 3` and `max_workspace = 13`. From workspace 1,
+   scroll down to 10–13 and verify the remaining cells cannot be selected.
+   Check both ends, keyboard confirmation and a rapid direction change.
+4. With a three-row wheel step, press Down from 8. Verify 4–12 with 11
+   focused. Confirm immediately and check that 11 activates. Reopen, move up
+   past the first row and check upward scrolling. Verify vertical wrapping
+   only at the limit and repeat with `keynav_wrap_v = 0`.
+5. Drag a window while scrolling and confirm the drop target stays put.
+   Open on all monitors and verify only the grid under the pointer scrolls.
+6. Disable `grid_scroll` and clear the cap. Open from workspace 11 and
+   verify the original four-column expansion. Check that centered grids,
+   dynamic grids and skip-empty grids retain their input behavior.
+
 ## Cross-monitor fixed-grid acceptance
 
 Launch an isolated two-output session with

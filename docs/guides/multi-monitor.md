@@ -52,7 +52,11 @@ empty and not yet created, so a monitor bound to 11–20 always starts its grid 
 first tile rather than 12–20. Named and compound rules such as `name:mail` or
 `r[1-5]w[1]` reserve no IDs.
 
-`first <workspace>` anchors the grid to a fixed workspace and counts upward, so
+With [`grid_scroll = 1`](../configuration/options#scrolling-a-fixed-grid),
+a sequential `first` grid keeps its dimensions and shifts by whole rows
+to include the active workspace. Each monitor scrolls independently.
+
+By default, `first <workspace>` anchors the grid to a fixed workspace and counts upward, so
 the configured `columns` normally bound how many workspaces are visible. When
 the currently active workspace sits past the last tile (for example `first 1`
 with `columns = 3` shows workspaces 1–9, but the active workspace is 10), the

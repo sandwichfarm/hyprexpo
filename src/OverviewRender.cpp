@@ -29,7 +29,7 @@
 
 void COverview::redrawID(int id, bool forcelowres) {
     const auto MON = pMonitor.lock();
-    if (!MON)
+    if (!MON || (gridScroll && !isTileValid(id)))
         return;
 
     if (MON->m_activeWorkspace != startedOn && !closing) {
@@ -98,6 +98,61 @@ void COverview::redrawAll(bool forcelowres) {
     }
 }
 
+void COverview::shiftGrid() {
+    // A second key (including Enter) can arrive before the next frame. Move
+    // the logical tiles now, retaining just the last rendered set for reuse.
+    auto& cache = previousGrid.empty() ? images : previousGrid;
+    for (const int id : queuedRedrawIDs) {
+        const auto old = std::ranges::find(cache, images[id].workspaceID, &SWorkspaceImage::workspaceID);
+        if (old != cache.end())
+            old->workspaceID = WORKSPACE_INVALID;
+    }
+    queuedRedrawIDs.clear();
+    if (previousGrid.empty()) {
+        previousGrid.swap(images);
+        images.resize(previousGrid.size());
+    }
+
+    const auto ids = gridScroll->visibleIDs();
+    for (size_t i = 0; i < images.size(); ++i) {
+        images[i].box         = previousGrid[i].box;
+        images[i].workspaceID = ids[i];
+        images[i].pWorkspace  = findWorkspaceByID(ids[i]);
+    }
+    openedID  = tileForWorkspaceID(workspaceID(startedOn));
+    closeOnID = -1;
+    // Keep keyboard focus in the same screen cell unless it became padding.
+    while (kbFocusID >= 0 && !isTileValid(kbFocusID))
+        --kbFocusID;
+    ensureKbFocusInitialized();
+    updateHoveredFromMouse();
+    damage();
+    if (const auto mon = monitor())
+        mon->scheduleFrame();
+}
+
+void COverview::refreshGridScroll() {
+    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    // Transfer previews by workspace ID. Token/index labels belong to
+    // positions, so never move the label caches with the framebuffers.
+    for (size_t i = 0; i < images.size(); ++i) {
+        auto& tile = images[i];
+        if (!isTileValid(i))
+            continue;
+        const auto old = std::ranges::find(previousGrid, tile.workspaceID, &SWorkspaceImage::workspaceID);
+        if (old == previousGrid.end() || !old->fb || old->pWorkspace != tile.pWorkspace) {
+            queueRedrawID(i);
+            continue;
+        }
+        tile.fb                = std::move(old->fb);
+        tile.wasActiveOnSource = old->wasActiveOnSource;
+        tile.hadPinnedWindows  = old->hadPinnedWindows;
+    }
+    previousGrid.clear();
+    flushQueuedRedraws(false);
+    watchPreviewSurfaces(false);
+}
+
 void COverview::damage() {
     const auto MON = pMonitor.lock();
     if (!MON)
@@ -113,13 +168,22 @@ void COverview::onDamageReported() {
     if (!MON)
         return;
 
+    // The live workspace can be outside the scrolled grid.
+    const int id = closing && closeOnID >= 0 ? closeOnID : openedID;
+    if (id < 0) {
+        if (!closing && MON->m_activeWorkspace != startedOn) {
+            damage();
+            MON->scheduleFrame();
+        }
+        return;
+    }
     damageDirty = true;
 
     Vector2D SIZE = size->value();
 
     const auto GAPSIZE = (closing ? (1.0 - size->getPercent()) : size->getPercent()) * GAP_WIDTH;
     const auto OUTER = currentOuterInset();
-    CBox texbox = tileBoxForIndex(openedID, SIZE, GAPSIZE, OUTER, true).translate(MON->m_position);
+    CBox texbox = tileBoxForIndex(id, SIZE, GAPSIZE, OUTER, true).translate(MON->m_position);
 
     damage();
 
@@ -186,7 +250,16 @@ void COverview::close(bool switchToSelection) {
         return;
     }
 
-    const int   ID = closeOnID == -1 ? openedID : closeOnID;
+    if (gridScroll && !switchToSelection)
+        closeOnID = -1;
+    const int ID = closeOnID == -1 ? openedID : closeOnID;
+    if (gridScroll && ID < 0) {
+        // Cancel with the original workspace offscreen. There is no valid
+        // zoom target. Leave the callback stack before destroying the owner.
+        closing = true;
+        g_pEventLoopManager->doLater([owner = WP<Hyprutils::Animation::CBaseAnimatedVariable>{size}] { removeOverview(owner); });
+        return;
+    }
 
     const int   SAFEID = std::clamp(ID, 0, (int)images.size() - 1);
     const auto& TILE   = images[SAFEID];
@@ -228,6 +301,12 @@ void COverview::close(bool switchToSelection) {
 
     closing = true;
 
+    // Confirmation may arrive before pre-render. The full close redraw
+    // replaces all previews, so release the old set first.
+    if (!previousGrid.empty()) {
+        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+        previousGrid.clear();
+    }
     redrawAll();
 
     if (switchToSelection && (TILE.workspaceID != WORKSPACE_INVALID || emptyTilesSelectable) &&
@@ -281,11 +360,13 @@ void COverview::close(bool switchToSelection) {
 
 void COverview::onPreRender() {
     m_background.update(pMonitor.lock());
-    if (!closing)
+    if (!previousGrid.empty() && !m_closeCommitted)
+        refreshGridScroll();
+    else if (!closing)
         flushQueuedRedraws();
     if (damageDirty) {
         damageDirty = false;
-        redrawID(closing ? (closeOnID == -1 ? openedID : closeOnID) : openedID);
+        redrawID(closing && closeOnID >= 0 ? closeOnID : openedID);
     }
     flushQueuedRedraws(false);
 }
@@ -300,13 +381,8 @@ void COverview::onWorkspaceChange() {
     else
         startedOn = MON->m_activeWorkspace;
 
-    for (size_t i = 0; i < images.size(); ++i) {
-        if (images[i].workspaceID != activeWorkspaceID(MON))
-            continue;
-
-        openedID = i;
-        break;
-    }
+    if (const int id = tileForWorkspaceID(activeWorkspaceID(MON)); id >= 0 || gridScroll)
+        openedID = id;
 
     closeOnID = openedID;
     close();

@@ -141,6 +141,8 @@ static Config::INTEGER intDefault(const std::string& name) {
         {"plugin:hyprexpo:bg_image_blur", HyprexpoConfig::BG_IMAGE_BLUR_DEFAULT},
         {"plugin:hyprexpo:columns", HyprexpoConfig::COLUMNS_DEFAULT},
         {"plugin:hyprexpo:rows", HyprexpoConfig::ROWS_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll", HyprexpoConfig::GRID_SCROLL_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll_rows", HyprexpoConfig::GRID_SCROLL_ROWS_DEFAULT},
         {"plugin:hyprexpo:cross_monitor", HyprexpoConfig::CROSS_MONITOR_DEFAULT},
         {"plugin:hyprexpo:gaps_in", HyprexpoConfig::GAPS_IN_DEFAULT},
         {"plugin:hyprexpo:bg_col", HyprexpoConfig::BG_COL_DEFAULT},
@@ -1086,6 +1088,7 @@ COverview::~COverview() {
         redrawSettleTimer.reset();
     }
     Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    previousGrid.clear();
     images.clear(); // otherwise we get a vram leak
     Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     ensureOverviewCursorVisible(false, true);
@@ -1132,9 +1135,20 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
     const int64_t maxWorkspace = std::max<Hyprlang::INT>(0, **PMAXWS);
     std::string   selector     = skipEmpty ? "m" : "r";
     emptyTilesSelectable = skipEmpty;
-    crossMonitor = HyprlandAPI::intValue("plugin:hyprexpo:cross_monitor") && !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0;
+    const bool fixedFirst = !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0;
+    crossMonitor = fixedFirst && HyprlandAPI::intValue("plugin:hyprexpo:cross_monitor");
 
-    if (!methodCenter && !skipEmpty && maxWorkspace <= 0 && startedOn) {
+    if (fixedFirst && HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll")) {
+        // r~ indexes named workspaces before numbered ones and skips IDs
+        // assigned to other outputs. It never needs a temporary active workspace.
+        const auto named = std::ranges::count_if(State::workspaceState()->workspacesCopy(), [&](const auto& ws) {
+            return ws && ws->m_monitor == PMONITOR && ws->type() != Workspace::eWorkspaceType::SPECIAL && !ws->numberedID();
+        });
+        gridScroll.emplace(gridShape, HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_rows"), methodStartID, workspaceID(startedOn), maxWorkspace,
+                           [this, named](int64_t index) {
+                               return crossMonitor ? index : workspaceIDForMonitor(pMonitor.lock(), "r~" + std::to_string(named + index));
+                           });
+    } else if (!methodCenter && !skipEmpty && maxWorkspace <= 0 && startedOn) {
         const int columns = Hyprexpo::gridColumnsToIncludeWorkspace(gridShape.cols, methodStartID, (int)workspaceID(startedOn),
                                                                    HyprexpoConfig::COLUMNS_MAX, **PROWS > 0 ? gridShape.rows : 0);
         gridShape = Hyprexpo::computeFixedGridShape(columns, **PROWS);
@@ -1142,7 +1156,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     images.resize(gridShape.cols * gridShape.rows);
 
-    const bool anchorSelector = !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
+    const bool anchorSelector = !gridScroll && !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
     if (anchorSelector) {
         PHLWORKSPACE PWORKSPACESTART;
         for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
@@ -1158,8 +1172,8 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         pMonitor->m_activeWorkspace = PWORKSPACESTART;
     }
 
-    if (crossMonitor) {
-        const auto ids = Hyprexpo::absoluteWorkspaceIDs(methodStartID, images.size(), maxWorkspace);
+    if (gridScroll || crossMonitor) {
+        const auto ids = gridScroll ? gridScroll->visibleIDs() : Hyprexpo::absoluteWorkspaceIDs(methodStartID, images.size(), maxWorkspace);
         for (size_t i = 0; i < images.size(); ++i)
             images[i].workspaceID = ids[i];
     } else if (methodCenter) {
@@ -1331,6 +1345,9 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     for (size_t i = 0; i < images.size(); ++i) {
         COverview::SWorkspaceImage& image = images[i];
+        image.box = tileBoxForIndex((int)i, pMonitor->m_size, GAP_WIDTH, 0.0, true);
+        if (gridScroll && !isTileValid(i))
+            continue;
 
         PHLWORKSPACE PWORKSPACE;
         for (const auto& w : State::workspaceState()->workspacesCopy()) {
@@ -1356,8 +1373,6 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
             image.wasActiveOnSource = owner && PWORKSPACE == owner->m_activeWorkspace;
             image.hadPinnedWindows = monitorHasPinnedPreviewWindows(owner);
         }
-
-        image.box = tileBoxForIndex((int)i, pMonitor->m_size, GAP_WIDTH, 0.0, true);
     }
     PMONITOR->m_activeWorkspace        = startedOn;
     startedOn->setVisible(true);
@@ -1377,13 +1392,15 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         size->setCallbackOnEnd([this](auto) { redrawAll(true); });
     }
 
-    openedID = currentid;
+    openedID = gridScroll ? tileForWorkspaceID(workspaceID(startedOn)) : currentid;
 
     ensureOverviewCursorVisible(true, true);
 
     lastMousePosLocal = g_pInputManager->getMouseCoordsInternal() - pMonitor->m_position;
     updateHoveredFromMouse();
     kbFocusID = openedID;
+    if (gridScroll)
+        ensureKbFocusInitialized();
 
     auto onCursorMove = [this](Event::SCallbackInfo& info) {
         if (closing)
@@ -1479,10 +1496,28 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         onCursorMove(info);
     });
     mouseButtonHook = Event::bus()->m_events.input.mouse.button.listen([onCursorSelect](const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) { onCursorSelect(event, info); });
+    if (gridScroll) {
+        mouseAxisHook = Event::bus()->m_events.input.mouse.axis.listen([this](const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
+            if (info.cancelled || closing || event.axis != WL_POINTER_AXIS_VERTICAL_SCROLL || event.source != WL_POINTER_AXIS_SOURCE_WHEEL || pointerOverview() != this)
+                return;
+            info.cancelled = true;
+            if (m_isSwiping || g_overviewDrag.state.active || !gridScroll->wheel(event.deltaDiscrete, event.delta))
+                return;
+            shiftGrid();
+        });
+    }
     touchDownHook = Event::bus()->m_events.input.touch.down.listen([onTouchSelect](const ITouch::SDownEvent& event, Event::SCallbackInfo& info) { onTouchSelect(event, info); });
     workspaceMoveHook = Event::bus()->m_events.window.moveToWorkspace.listen([this](PHLWINDOW window, PHLWORKSPACE workspace) { onWindowMoveToWorkspace(window, workspace); });
 
     enterSubmapIfEnabled();
+    watchPreviewSurfaces(true);
+}
+
+void COverview::watchPreviewSurfaces(bool sendInitialFrames) {
+    previewSurfaceCommitHooks.clear();
+    const auto PMONITOR = pMonitor.lock();
+    if (!PMONITOR)
+        return;
 
     // Inactive workspace commits do not damage the monitor. Recapture resized
     // client buffers after they arrive, without making content-only commits live.
@@ -1521,7 +1556,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
                 damage();
                 MON->scheduleFrame();
             }));
-        if (window->m_workspace != PMONITOR->m_activeWorkspace)
+        if (sendInitialFrames && window->m_workspace != PMONITOR->m_activeWorkspace)
             pendingPreviewFrames.emplace_back(surface);
     }
 

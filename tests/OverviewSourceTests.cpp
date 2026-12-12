@@ -475,7 +475,7 @@ int main() {
     expectOrder(closeOverview, "std::ranges::find(State::monitorState()->monitors(), TARGET)", "TARGET->setSpecialWorkspace(0);", "foreign selection hides a live target monitor's special workspace");
     expectOrder(closeOverview, "TARGET->setSpecialWorkspace(0);", "Config::Actions::changeWorkspace(SELECTED)", "foreign selection hides the target special workspace before switching");
     expectContains(closeOverview, "overviewForSession(key, generation)", "deferred selection cannot destroy a replacement session");
-    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater(");
+    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater([key, generation, SELECTED]");
     expectOrder(deferredSelection, "destroyAllOverviews();", "SELECTED->m_monitor.lock()", "deferred selection resolves current ownership after teardown");
     expectContains(deferredSelection, "if (!TARGET ||", "deferred selection rejects a missing owner");
     expectAbsent(deferredSelection, "SELECTED, TARGET", "deferred selection never captures a stale owner");
@@ -889,8 +889,10 @@ int main() {
     expectLastOrder(workspaceCapture, "renderWorkspace(", "restoreActiveWorkspaceAfterPreview(", "active workspace restores after rendering");
     expectLastOrder(workspaceCapture, "restoreActiveWorkspaceAfterPreview(", "rendererState.finish()", "workspace capture ends only after workspace restoration");
     expectContains(overviewConstructor, "captureWorkspacePreview(", "initial grid capture uses the shared workspace helper");
-    expectContains(overviewConstructor, "surface->m_events.commit.listen", "grid observes buffer geometry commits after the first capture");
-    const auto previewCommit = extractFunction(overviewConstructor, "]() mutable");
+    expectOrder(overviewConstructor, "captureWorkspacePreview(", "watchPreviewSurfaces(true)", "grid observes buffer geometry commits after the first capture");
+    const auto watchPreviews = extractFunction(source, "void COverview::watchPreviewSurfaces(");
+    expectOrder(watchPreviews, "previewSurfaceCommitHooks.clear()", "surface->m_events.commit.listen", "replacing previews first removes obsolete listeners");
+    const auto previewCommit = extractFunction(watchPreviews, "]() mutable");
     expectContains(previewCommit, "surfaceSize == SURFACE->m_current.size && bufferSize == SURFACE->m_current.bufferSize",
                    "content-only commits do not refresh inactive previews");
     expectContains(previewCommit, "WINDOW->m_workspace->m_monitor != MON", "preview commits remain scoped to the owning monitor");
@@ -900,7 +902,7 @@ int main() {
     expectContains(previewCommit, "queueRedrawID(TILE)", "changed buffer geometry queues the current workspace tile");
     expectAbsent(previewCommit, "redrawID(", "surface commit callbacks never render synchronously");
     expectContains(previewCommit, "if (closing || !SURFACE)", "closing overviews ignore surface commits");
-    expectOrder(overviewConstructor, "previewSurfaceCommitHooks.emplace_back", "surface->frame(Time::steadyNow())",
+    expectOrder(watchPreviews, "previewSurfaceCommitHooks.emplace_back", "surface->frame(Time::steadyNow())",
                 "initial inactive frame callbacks are released after listeners are registered");
     expectContains(extractFunction(renderSource, "void COverview::onPreRender()"), "flushQueuedRedraws()", "buffer-driven redraws run during pre-render");
     expectOrder(extractFunction(source, "COverview::~COverview()"), "previewSurfaceCommitHooks.clear()", "images.clear()",
@@ -1142,7 +1144,27 @@ int main() {
     expectOrder(scrollingDestructor, "resetInputState(EResetReason::Teardown)", "releaseAllCaptureState();", "destruction clears listeners/input before capture ownership");
     expectContains(sessionHeader, "injectScrollingInput", "injection routes through the polymorphic session without a concrete downcast");
     expectContains(overviewHeader, "injectScrollingInput", "grid session explicitly rejects scrolling-only injection");
-    expectAbsent(source, "m_events.input.mouse.axis.listen", "grid mode does not install scrolling axis ownership");
+    const auto scrollGate = extractFunction(overviewConstructor, "if (fixedFirst && HyprlandAPI::intValue(\"plugin:hyprexpo:grid_scroll\"))");
+    expectContains(overviewConstructor, "fixedFirst = !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0", "only fixed sequential first grids opt in");
+    expectContains(scrollGate, "gridScroll.emplace(", "scrolling is optional and keeps default first-anchor expansion intact");
+    const auto gridWheel = extractFunction(overviewConstructor, "if (gridScroll) {");
+    expectContains(gridWheel, "m_events.input.mouse.axis.listen", "only scrolling grids listen for wheel events");
+    expectContains(gridWheel, "pointerOverview() != this", "only the pointer owner scrolls");
+    expectContains(gridWheel, "event.axis != WL_POINTER_AXIS_VERTICAL_SCROLL", "horizontal axes keep normal routing");
+    expectContains(gridWheel, "event.source != WL_POINTER_AXIS_SOURCE_WHEEL", "finger scrolling retains gesture handling");
+    expectOrder(gridWheel, "g_overviewDrag.state.active", "gridScroll->wheel(", "drag indices stay stable while the button is down");
+    expectAbsent(gridWheel, "redrawID(", "wheel input cannot reenter the renderer");
+    expectOrder(moveFocus, "gridScroll->moveRow(dy)", "if (!target && **PWRAPV)", "vertical edge navigation scrolls before wrapping");
+    expectContains(preRender, "refreshGridScroll()", "pre-render updates pending grid previews");
+    const auto shiftGrid = extractFunction(renderSource, "void COverview::shiftGrid(");
+    expectOrder(shiftGrid, "queuedRedrawIDs.clear()", "images[i].workspaceID = ids[i]", "old redraw indices expire before shifting logical tiles");
+    expectOrder(shiftGrid, "openedID", "tileForWorkspaceID(workspaceID(startedOn))", "the active marker follows its workspace offscreen");
+    expectAbsent(shiftGrid, "redrawID(", "keyboard and wheel input only move logical tiles");
+    expectAbsent(shiftGrid, "changeWorkspace(", "browsing does not activate a tile");
+    const auto scrollRefresh = extractFunction(renderSource, "void COverview::refreshGridScroll(");
+    expectContains(scrollRefresh, "watchPreviewSurfaces(false)", "scrolling installs listeners for the new visible set");
+    expectContains(scrollRefresh, "std::move(old->fb)", "overlapping tiles reuse preview framebuffers");
+    expectOrder(closeOverview, "previousGrid.clear()", "redrawAll()", "immediate confirmation releases the old grid before closing");
     expectAbsent(source, "m_events.input.touch.cancel.listen", "grid mode does not install scrolling cancel ownership");
 
     expectContains(configHeader, "SCROLLING_INPUT_DEBUG_DEFAULT", "synthetic input is default-disabled");

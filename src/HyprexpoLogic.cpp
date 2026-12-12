@@ -9,6 +9,7 @@
 #include <limits>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace Hyprexpo {
 
@@ -356,6 +357,85 @@ int clampGridColumns(int64_t columns) {
 SGridShape computeFixedGridShape(int64_t columns, int64_t rows) {
     const int cols = clampGridColumns(columns);
     return {cols, rows > 0 ? clampGridColumns(rows) : cols};
+}
+
+CGridScroll::CGridScroll(SGridShape shape, int64_t rowsPerStep, int64_t first, int64_t active, int64_t cap, Resolver resolve) : m_resolve(std::move(resolve)) {
+    constexpr int64_t MAX_ID = std::numeric_limits<uint32_t>::max();
+    shape       = computeFixedGridShape(shape.cols, shape.rows);
+    m_capacity  = shape.cols * shape.rows;
+    m_columns   = shape.cols;
+    m_wheelRows = std::clamp<int64_t>(rowsPerStep, 1, shape.rows);
+    m_cap       = cap > 0 ? std::min(cap, MAX_ID) : MAX_ID;
+
+    // A monitor can skip IDs owned by other outputs. Count positions, never
+    // subtract workspace IDs. A failed lookup past the last ID ends the range.
+    const auto countThrough = [this](int64_t id) {
+        if (id <= 0 || m_resolve(id) == id)
+            return std::max<int64_t>(0, id);
+        int64_t lo = 0, hi = id;
+        while (lo + 1 < hi) {
+            const auto mid = lo + (hi - lo) / 2;
+            const auto ws  = m_resolve(mid);
+            if (ws > 0 && ws <= id)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        return lo;
+    };
+    m_first = countThrough(std::clamp<int64_t>(first, 1, MAX_ID) - 1) + 1;
+    const auto topRowFor = [&](int64_t id) {
+        const auto beyond = std::max<int64_t>(0, countThrough(id) - m_first + 1 - m_capacity);
+        return (beyond + m_columns - 1) / m_columns;
+    };
+    m_lastTopRow = topRowFor(m_cap);
+    if (active >= first && active <= m_cap)
+        m_topRow = ((topRowFor(active) + m_wheelRows - 1) / m_wheelRows) * m_wheelRows;
+}
+
+bool CGridScroll::advance(int64_t steps, int rows) {
+    // The keyboard can leave a page-sized wheel step between page boundaries.
+    // Stop at the first step revealing the last row, even on a partial page.
+    if (steps > 0) {
+        if (m_topRow >= m_lastTopRow)
+            return false;
+        steps = std::min(steps, (m_lastTopRow - m_topRow + rows - 1) / rows);
+    }
+    const auto next = std::max<int64_t>(0, m_topRow + steps * rows);
+    return std::exchange(m_topRow, next) != next;
+}
+
+bool CGridScroll::moveRow(int direction) {
+    m_remainder = 0;
+    return advance(direction, 1);
+}
+
+bool CGridScroll::wheel(int32_t discrete, double delta) {
+    // Wayland value120 may arrive in fractions of a detent or several at
+    // once. Smooth-only virtual wheels report 15 units per detent.
+    constexpr double MAX_UNITS = std::numeric_limits<int32_t>::max();
+    int64_t units = discrete;
+    if (!units && std::isfinite(delta))
+        units = std::llround(std::clamp(delta * 8, -MAX_UNITS, MAX_UNITS));
+    if (!units)
+        return false;
+    if ((units < 0) != (m_remainder < 0))
+        m_remainder = 0;
+    units += m_remainder;
+    m_remainder = units % 120;
+    return advance(units / 120, m_wheelRows);
+}
+
+std::vector<int64_t> CGridScroll::visibleIDs() const {
+    std::vector<int64_t> ids(m_capacity, -1);
+    const auto start = m_first + m_topRow * m_columns;
+    for (int i = 0; i < m_capacity && start + i <= m_cap; ++i) {
+        const auto id = m_resolve(start + i);
+        if (id <= 0 || id > m_cap)
+            break;
+        ids[i] = id;
+    }
+    return ids;
 }
 
 int gridColumnsToIncludeWorkspace(int configuredColumns, int firstWorkspaceID, int activeWorkspaceID, int maxColumns, int fixedRows) {

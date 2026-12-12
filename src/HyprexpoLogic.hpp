@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -159,6 +160,31 @@ struct SOverviewDragTransition {
 struct SGridShape {
     int cols = 1;
     int rows = 1;
+};
+
+// Positions are one-based in the monitor's numbered workspace order. Resolve
+// them lazily so a distant active workspace never requires a list of all IDs.
+class CGridScroll {
+  public:
+    using Resolver = std::function<int64_t(int64_t)>;
+
+    CGridScroll(SGridShape shape, int64_t rowsPerStep, int64_t first, int64_t active, int64_t cap, Resolver resolve);
+    bool                 wheel(int32_t discrete, double delta);
+    bool                 moveRow(int direction);
+    std::vector<int64_t> visibleIDs() const;
+
+  private:
+    bool     advance(int64_t steps, int rows);
+
+    Resolver m_resolve;
+    int64_t  m_first;
+    int64_t  m_cap;
+    int      m_capacity;
+    int      m_columns;
+    int      m_wheelRows;
+    int64_t  m_topRow = 0;
+    int64_t  m_lastTopRow;
+    int      m_remainder = 0;
 };
 
 struct STileLayout {
