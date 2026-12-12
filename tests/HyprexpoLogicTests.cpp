@@ -768,6 +768,10 @@ void testGridScroll() {
     using IDs = std::vector<int64_t>;
     const auto numbered = [](int64_t n) { return n; };
     CGridScroll rows({3, 3}, 1, 1, 1, 0, numbered);
+    CGridScroll trimmed({3, 3}, 1, 1, 4, 11, numbered);
+    expect(trimmed.topRow() == 0 && trimmed.moveRow(1) && trimmed.topRow() == 1, "slide starts at the previous row");
+    expect(trimmed.visibleIDs() == IDs{4, 5, 6, 7, 8, 9, 10, 11, -1} && !trimmed.moveRow(1), "trim after 11 without compacting earlier slots");
+    expect(trimmed.wheel(-120, -15) && trimmed.topRow() == 0, "reversing returns to the first row");
     expect(rows.visibleIDs() == IDs{1, 2, 3, 4, 5, 6, 7, 8, 9}, "scroll starts at first N");
     expect(!rows.wheel(-120, -15), "up at the anchor does not wrap");
     expect(rows.wheel(120, 15) && rows.visibleIDs() == IDs{4, 5, 6, 7, 8, 9, 10, 11, 12}, "one detent shifts exactly one row");

@@ -155,6 +155,17 @@ class COverview final : public IOverviewSession {
     Hyprexpo::SGridShape gridShape{3, 3};
     std::optional<Hyprexpo::CGridScroll> gridScroll;
     std::vector<SWorkspaceImage> previousGrid;
+    struct SLeavingTile {
+        int index;
+        int rowOffset;
+        SP<Render::IFramebuffer> fb;
+    };
+    std::vector<SLeavingTile> leavingTiles;
+    int64_t renderedTopRow = 0;
+    int slideDurationMs = 0;
+    double slideStartRows = 0;
+    double slidePixels = 0;
+    std::chrono::steady_clock::time_point slideStart;
     int        GAP_WIDTH   = 5;
     CHyprColor BG_COLOR    = CHyprColor{0.1, 0.1, 0.1, 1.0};
 

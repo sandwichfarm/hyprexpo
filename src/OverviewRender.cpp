@@ -133,6 +133,8 @@ void COverview::shiftGrid() {
 
 void COverview::refreshGridScroll() {
     Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    const auto rows = gridScroll->topRow() - renderedTopRow;
+    renderedTopRow = gridScroll->topRow();
     // Transfer previews by workspace ID. Token/index labels belong to
     // positions, so never move the label caches with the framebuffers.
     for (size_t i = 0; i < images.size(); ++i) {
@@ -148,9 +150,29 @@ void COverview::refreshGridScroll() {
         tile.wasActiveOnSource = old->wasActiveOnSource;
         tile.hadPinnedWindows  = old->hadPinnedWindows;
     }
+    if (slideDurationMs && rows && !closing) {
+        // Keep the last drawn position when another notch interrupts a slide.
+        const auto step = std::clamp<int64_t>(rows, -gridShape.rows, gridShape.rows);
+        const auto pitch = tileBoxForIndex(0, size->value(), GAP_WIDTH, currentOuterInset()).h + GAP_WIDTH;
+        slideStartRows = std::clamp(step + slidePixels / std::max(1.0, pitch), -double(gridShape.rows), double(gridShape.rows));
+        for (auto& tile : leavingTiles)
+            tile.rowOffset -= step;
+        for (size_t i = 0; i < previousGrid.size(); ++i) {
+            auto& old = previousGrid[i];
+            if (old.fb && old.workspaceID != WORKSPACE_INVALID)
+                leavingTiles.push_back({static_cast<int>(i), -static_cast<int>(step), std::move(old.fb)});
+        }
+        std::erase_if(leavingTiles, [&](const SLeavingTile& tile) {
+            const int row = tile.index / gridShape.cols + tile.rowOffset;
+            return slideStartRows > 0 ? (row >= 0 || row + slideStartRows <= -1) :
+                                        (row < gridShape.rows || row + slideStartRows >= gridShape.rows);
+        });
+    }
     previousGrid.clear();
     flushQueuedRedraws(false);
     watchPreviewSurfaces(false);
+    if (rows)
+        slideStart = std::chrono::steady_clock::now();
 }
 
 void COverview::damage() {
@@ -448,12 +470,37 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
     bool              entryAnimationPending = false;
     const double      entryElapsed = entryAnimationActive ? std::chrono::duration<double>(std::chrono::steady_clock::now() - createdAt).count() : 0.0;
 
+    if (slideStartRows != 0 || slidePixels != 0 || !leavingTiles.empty()) {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - slideStart).count();
+        const double remaining = closing || m_isSwiping ? 0.0 : std::clamp(1.0 - ms / slideDurationMs, 0.0, 1.0);
+        const double pitch = tileBoxForIndex(0, SIZE, GAPSIZE, OUTER).h + GAPSIZE;
+        slidePixels = slideStartRows * pitch * remaining * remaining * remaining;
+        if (std::abs(slidePixels) * MON->m_scale < 0.5) {
+            slidePixels = slideStartRows = 0;
+            leavingTiles.clear();
+        } else {
+            for (const auto& tile : leavingTiles) {
+                auto box = tileBoxForIndex(tile.index, SIZE, GAPSIZE, OUTER);
+                box.y += slidePixels + tile.rowOffset * pitch;
+                box.scale(MON->m_scale).translate(pos->value());
+                box.round();
+                CRegion damage{0, 0, INT16_MAX, INT16_MAX};
+                if (auto texture = tile.fb->getTexture())
+                    Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, texture, box, {.damage = &damage, .round = BASE_ROUND_SCALED, .roundingPower = ROUND_PWR});
+            }
+            damage();
+            MON->scheduleFrame();
+        }
+        updateHoveredFromMouse();
+    }
+
     for (size_t y = 0; y < (size_t)SHAPE.rows; ++y) {
         for (size_t x = 0; x < (size_t)SHAPE.cols; ++x) {
             const int id = x + y * SHAPE.cols;
             if (id < 0 || id >= (int)images.size())
                 continue;
             CBox texbox = tileBoxForIndex(id, SIZE, GAPSIZE, OUTER, true);
+            texbox.y += slidePixels;
             texbox.scale(MON->m_scale).translate(pos->value());
             texbox.round();
             tileBoxes[id] = texbox;

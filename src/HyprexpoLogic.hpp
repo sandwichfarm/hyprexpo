@@ -171,6 +171,7 @@ class CGridScroll {
     CGridScroll(SGridShape shape, int64_t rowsPerStep, int64_t first, int64_t active, int64_t cap, Resolver resolve);
     bool                 wheel(int32_t discrete, double delta);
     bool                 moveRow(int direction);
+    int64_t              topRow() const { return m_topRow; }
     std::vector<int64_t> visibleIDs() const;
 
   private:

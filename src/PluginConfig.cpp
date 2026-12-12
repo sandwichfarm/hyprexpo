@@ -47,6 +47,8 @@ void registerHyprexpoConfigValues() {
     addConfigValue(makeShared<Config::Values::CIntValue>("plugin:hyprexpo:rows", "fixed grid rows (0 follows columns)", HyprexpoConfig::ROWS_DEFAULT));
     addConfigValue(makeShared<Config::Values::CIntValue>("plugin:hyprexpo:grid_scroll", "scroll fixed first grids with the wheel and keyboard", HyprexpoConfig::GRID_SCROLL_DEFAULT));
     addConfigValue(makeShared<Config::Values::CIntValue>("plugin:hyprexpo:grid_scroll_rows", "rows per wheel notch, up to one grid", HyprexpoConfig::GRID_SCROLL_ROWS_DEFAULT));
+    addConfigValue(makeShared<Config::Values::CIntValue>("plugin:hyprexpo:grid_scroll_limit", "stop at the highest existing numbered workspace", HyprexpoConfig::GRID_SCROLL_LIMIT_DEFAULT));
+    addConfigValue(makeShared<Config::Values::CIntValue>("plugin:hyprexpo:grid_scroll_duration", "grid slide duration in milliseconds", HyprexpoConfig::GRID_SCROLL_DURATION_DEFAULT));
     addConfigValue(makeShared<Config::Values::CIntValue>("plugin:hyprexpo:gaps_in", "inner gaps", HyprexpoConfig::GAPS_IN_DEFAULT));
     addConfigValue(makeShared<Config::Values::CColorValue>("plugin:hyprexpo:bg_col", "background color", HyprexpoConfig::BG_COL_DEFAULT));
     addConfigValue(makeShared<Config::Values::CStringValue>("plugin:hyprexpo:bg_image", "overview background image path (empty disables)", HyprexpoConfig::BG_IMAGE_DEFAULT));

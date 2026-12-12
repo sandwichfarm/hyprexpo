@@ -157,6 +157,8 @@ Image loading errors are reported in the compositor log.
 | `plugin:hyprexpo:rows` | int | fixed-grid rows, positive values clamped to `1..7`; `0` or negative values follow columns | `0` |
 | `plugin:hyprexpo:grid_scroll` | bool int | [browse fixed first grids with the wheel or keyboard](#scrolling-a-fixed-grid) | `0` |
 | `plugin:hyprexpo:grid_scroll_rows` | int | rows per wheel notch, clamped to one row through one full grid | `1` |
+| `plugin:hyprexpo:grid_scroll_limit` | bool int | stop at the highest existing numbered workspace on open | `0` |
+| `plugin:hyprexpo:grid_scroll_duration` | int | slide duration in milliseconds, clamped to 0–500 | `0` |
 | `plugin:hyprexpo:gaps_in` | int | spacing between tiles in pixels | `5` |
 | `plugin:hyprexpo:gaps_out` | int | outer margin around the grid in pixels | `0` |
 | `plugin:hyprexpo:bg_col` | color | grid background color | `0xFF111111` |
@@ -215,6 +217,13 @@ hl.config({plugin = {hyprexpo = {
 
 From workspace 1, scrolling down once shows 4–12 and again shows 7–15.
 Set `grid_scroll_rows = 3` to advance a whole page from 1–9 to 10–18.
+Enable `grid_scroll_limit = 1` to trim trailing slots. If the highest
+workspace is 11, the last row contains 10 and 11, even if 10 is empty.
+The limit is recomputed on open, respects monitor ownership unless
+`cross_monitor = 1`, and never exceeds a positive `max_workspace`.
+Set `grid_scroll_duration = 180` for a short sliding transition. It follows
+the global animations switch. Keyboard selection updates immediately.
+
 Opening on workspace 11 starts at 4–12 with one-row steps, or 10–18 with
 full-page steps. Each new overview starts from the first step that includes
 the active workspace when it is in range.

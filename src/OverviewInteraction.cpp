@@ -81,7 +81,7 @@ void COverview::updateHoveredFromMouse() {
     if (!MON)
         return;
 
-    const int newHoveredID = tileIndexAtPoint(lastMousePosLocal, size->value(), GAP_WIDTH, currentOuterInset(), true);
+    const int newHoveredID = tileIndexAtPoint(lastMousePosLocal - Vector2D{0.0, slidePixels}, size->value(), GAP_WIDTH, currentOuterInset(), true);
     if (newHoveredID == hoveredID)
         return;
 
@@ -190,7 +190,7 @@ PHLWINDOW COverview::windowAtTilePoint(int id, const Vector2D& localPoint) const
 }
 
 void COverview::beginWindowDrag() {
-    if (g_overviewDrag.state.active)
+    if (g_overviewDrag.state.active || slidePixels != 0)
         return;
 
     std::vector<Hyprexpo::SGlobalTile> tiles;

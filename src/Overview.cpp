@@ -143,6 +143,8 @@ static Config::INTEGER intDefault(const std::string& name) {
         {"plugin:hyprexpo:rows", HyprexpoConfig::ROWS_DEFAULT},
         {"plugin:hyprexpo:grid_scroll", HyprexpoConfig::GRID_SCROLL_DEFAULT},
         {"plugin:hyprexpo:grid_scroll_rows", HyprexpoConfig::GRID_SCROLL_ROWS_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll_limit", HyprexpoConfig::GRID_SCROLL_LIMIT_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll_duration", HyprexpoConfig::GRID_SCROLL_DURATION_DEFAULT},
         {"plugin:hyprexpo:cross_monitor", HyprexpoConfig::CROSS_MONITOR_DEFAULT},
         {"plugin:hyprexpo:gaps_in", HyprexpoConfig::GAPS_IN_DEFAULT},
         {"plugin:hyprexpo:bg_col", HyprexpoConfig::BG_COL_DEFAULT},
@@ -1089,6 +1091,7 @@ COverview::~COverview() {
     }
     Render::GL::g_pHyprOpenGL->makeEGLCurrent();
     previousGrid.clear();
+    leavingTiles.clear();
     images.clear(); // otherwise we get a vram leak
     Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     ensureOverviewCursorVisible(false, true);
@@ -1144,10 +1147,24 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         const auto named = std::ranges::count_if(State::workspaceState()->workspacesCopy(), [&](const auto& ws) {
             return ws && ws->m_monitor == PMONITOR && ws->type() != Workspace::eWorkspaceType::SPECIAL && !ws->numberedID();
         });
-        gridScroll.emplace(gridShape, HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_rows"), methodStartID, workspaceID(startedOn), maxWorkspace,
+        auto limit = maxWorkspace;
+        if (HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_limit")) {
+            // Keep gaps below the last workspace so numbered shortcuts still
+            // correspond to stable positions. Re-evaluate on every open.
+            int64_t last = 1;
+            for (const auto& ws : State::workspaceState()->workspacesCopy()) {
+                if (ws && ws->type() != Workspace::eWorkspaceType::SPECIAL && (crossMonitor || ws->m_monitor == PMONITOR))
+                    last = std::max(last, workspaceID(ws));
+            }
+            limit = limit > 0 ? std::min(limit, last) : last;
+        }
+        gridScroll.emplace(gridShape, HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_rows"), methodStartID, workspaceID(startedOn), limit,
                            [this, named](int64_t index) {
                                return crossMonitor ? index : workspaceIDForMonitor(pMonitor.lock(), "r~" + std::to_string(named + index));
                            });
+        renderedTopRow = gridScroll->topRow();
+        if (*CConfigValue<Config::INTEGER>("animations:enabled"))
+            slideDurationMs = std::clamp<int64_t>(HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_duration"), 0, 500);
     } else if (!methodCenter && !skipEmpty && maxWorkspace <= 0 && startedOn) {
         const int columns = Hyprexpo::gridColumnsToIncludeWorkspace(gridShape.cols, methodStartID, (int)workspaceID(startedOn),
                                                                    HyprexpoConfig::COLUMNS_MAX, **PROWS > 0 ? gridShape.rows : 0);
