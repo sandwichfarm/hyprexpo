@@ -25,6 +25,10 @@ bool COverview::selectHoveredWorkspace() {
         return false;
 
     updateHoveredFromMouse();
+    if (gridScroll && !isTileValid(hoveredID)) {
+        closeOnID = -1;
+        return false;
+    }
     closeOnID = hoveredID >= 0 && hoveredID < (int)images.size() ? hoveredID : -1;
     return closeOnID != -1;
 }
@@ -77,7 +81,7 @@ void COverview::updateHoveredFromMouse() {
     if (!MON)
         return;
 
-    const int newHoveredID = tileIndexAtPoint(lastMousePosLocal, size->value(), GAP_WIDTH, currentOuterInset(), true);
+    const int newHoveredID = tileIndexAtPoint(lastMousePosLocal - Vector2D{0.0, slidePixels}, size->value(), GAP_WIDTH, currentOuterInset(), true);
     if (newHoveredID == hoveredID)
         return;
 
@@ -110,7 +114,9 @@ bool COverview::isTileValid(int id) const {
     return images[id].workspaceID != WORKSPACE_INVALID;
 }
 
-int COverview::tileForWorkspaceID(int wsid) const {
+int COverview::tileForWorkspaceID(int64_t wsid) const {
+    if (wsid == WORKSPACE_INVALID)
+        return -1;
     for (size_t i = 0; i < images.size(); ++i) {
         if (images[i].workspaceID == wsid)
             return (int)i;
@@ -184,7 +190,7 @@ PHLWINDOW COverview::windowAtTilePoint(int id, const Vector2D& localPoint) const
 }
 
 void COverview::beginWindowDrag() {
-    if (g_overviewDrag.state.active)
+    if (g_overviewDrag.state.active || slidePixels != 0)
         return;
 
     std::vector<Hyprexpo::SGlobalTile> tiles;
@@ -573,6 +579,10 @@ bool COverview::moveFocus(int dx, int dy) {
         const auto direction = dy > 0 ? Hyprexpo::EDirection::Down : Hyprexpo::EDirection::Up;
         auto       source    = toRect(tileBoxForIndex(kbFocusID, size->value(), GAP_WIDTH, currentOuterInset(), true));
         auto       target    = Hyprexpo::selectDirectionalTile(source, direction, tiles);
+        if (!target && gridScroll && !m_isSwiping && !g_overviewDrag.state.active && gridScroll->moveRow(dy)) {
+            shiftGrid();
+            return true;
+        }
         if (!target && **PWRAPV) {
             // Wrap: search again from just past the opposite edge of the grid.
             double edge = dy > 0 ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();

@@ -141,6 +141,10 @@ static Config::INTEGER intDefault(const std::string& name) {
         {"plugin:hyprexpo:bg_image_blur", HyprexpoConfig::BG_IMAGE_BLUR_DEFAULT},
         {"plugin:hyprexpo:columns", HyprexpoConfig::COLUMNS_DEFAULT},
         {"plugin:hyprexpo:rows", HyprexpoConfig::ROWS_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll", HyprexpoConfig::GRID_SCROLL_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll_rows", HyprexpoConfig::GRID_SCROLL_ROWS_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll_limit", HyprexpoConfig::GRID_SCROLL_LIMIT_DEFAULT},
+        {"plugin:hyprexpo:grid_scroll_duration", HyprexpoConfig::GRID_SCROLL_DURATION_DEFAULT},
         {"plugin:hyprexpo:cross_monitor", HyprexpoConfig::CROSS_MONITOR_DEFAULT},
         {"plugin:hyprexpo:gaps_in", HyprexpoConfig::GAPS_IN_DEFAULT},
         {"plugin:hyprexpo:bg_col", HyprexpoConfig::BG_COL_DEFAULT},
@@ -313,15 +317,12 @@ bool isGradientBorderSpec(const std::string& borderSpec) {
 }
 
 SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprColor& color, const Vector2D& bufferSize, const float scale, const int fontSize) {
-    const auto CAIROSURFACE = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bufferSize.x, bufferSize.y);
-    const auto CAIRO        = cairo_create(CAIROSURFACE);
-
-    cairo_save(CAIRO);
-    cairo_set_operator(CAIRO, CAIRO_OPERATOR_CLEAR);
-    cairo_paint(CAIRO);
-    cairo_restore(CAIRO);
-
-    PangoLayout* layout = pango_cairo_create_layout(CAIRO);
+    // Measure at the actual output scale before allocating the texture.
+    auto* measureSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 0, 0);
+    auto* measure = cairo_create(measureSurface);
+    PangoLayout* layout = pango_cairo_create_layout(measure);
+    cairo_destroy(measure);
+    cairo_surface_destroy(measureSurface);
     pango_layout_set_text(layout, text.c_str(), -1);
 
     // font options from config
@@ -350,23 +351,19 @@ SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprCol
         pango_attr_list_unref(attrs);
     }
 
-    pango_layout_set_width(layout, bufferSize.x * PANGO_SCALE);
-    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
-
+    // The unwrapped ink bounds include glyph bearings and italic overhang.
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(layout, &ink, nullptr);
+    const int width  = std::max(static_cast<int>(bufferSize.x), ink.width + 2);
+    const int height = std::max(static_cast<int>(bufferSize.y), ink.height + 2);
+    const auto CAIROSURFACE = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    const auto CAIRO        = cairo_create(CAIROSURFACE);
     cairo_set_source_rgba(CAIRO, color.r, color.g, color.b, color.a);
 
-    PangoRectangle ink_rect, logical_rect;
-    pango_layout_get_extents(layout, &ink_rect, &logical_rect);
-
-    // center inside the provided buffer using ink rect (accounts for glyph bearings)
-    const int    inkW   = std::max(0, ink_rect.width / PANGO_SCALE);
-    const int    inkH   = std::max(0, ink_rect.height / PANGO_SCALE);
-    const int    inkX   = ink_rect.x / PANGO_SCALE; // can be negative
-    const int    inkY   = ink_rect.y / PANGO_SCALE; // can be negative
     auto* const* PCENTERADJX = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_x")->getDataStaticPtr();
     auto* const* PCENTERADJY = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_y")->getDataStaticPtr();
-    const double xOffset = (bufferSize.x - inkW) / 2.0 - inkX + **PCENTERADJX;
-    const double yOffset = (bufferSize.y - inkH) / 2.0 - inkY + **PCENTERADJY;
+    const double xOffset = (width - ink.width) / 2.0 - ink.x + **PCENTERADJX;
+    const double yOffset = (height - ink.height) / 2.0 - ink.y + **PCENTERADJY;
 
     cairo_move_to(CAIRO, xOffset, yOffset);
     pango_cairo_show_layout(CAIRO, layout);
@@ -982,6 +979,45 @@ static void ensureOverviewCursorVisible(bool forceOverviewShape = false, bool re
         g_pInputManager->simulateMouseMovement();
 }
 
+void switchOverviewMonitor(IOverviewSession* source, Hyprexpo::EDirection direction) {
+    auto* const grid = dynamic_cast<COverview*>(source);
+    if (!grid || grid->closing || grid->isSwiping() || g_overviewDrag.state.active || g_overviews.size() != 1)
+        return;
+    const auto from = grid->monitor();
+    if (!from)
+        return;
+    const auto dir = direction == Hyprexpo::EDirection::Left ? Math::DIRECTION_LEFT : Math::DIRECTION_RIGHT;
+    const auto to = State::monitorState()->query().relativeTo(from).inDirection(dir).run();
+    if (!to || to == from || !to->m_activeWorkspace)
+        return;
+
+    // Construct first so the submap stays installed and a failed transfer
+    // leaves the old overview usable. Only the destination survives this dispatch.
+    const auto cursor = g_pInputManager->getMouseCoordsInternal();
+    auto* const session = createOverview(to);
+    auto* const next = dynamic_cast<COverview*>(session);
+    if (!next) {
+        if (session)
+            destroyOverview(session);
+        return;
+    }
+    const auto origin = grid->returnMonitor.lock();
+    next->returnMonitor = origin ? origin : from;
+    next->returnCursor = origin ? grid->returnCursor : cursor;
+    next->size->setCallbackOnEnd(nullptr);
+    next->size->setValueAndWarp(to->m_size);
+    next->pos->setValueAndWarp(Vector2D{});
+    destroyOverview(grid);
+    g_keyboardOverviewMonitor = to;
+    (void)Config::Actions::focusMonitor(to);
+    (void)Config::Actions::moveCursor(to->m_position + to->m_size / 2.0);
+    ensureOverviewCursorVisible(true, true);
+    g_pHyprRenderer->damageMonitor(from);
+    from->scheduleFrame();
+    next->damage();
+    to->scheduleFrame();
+}
+
 WORKSPACEID workspaceIDForMonitor(const PHLMONITOR& monitor, const std::string& selector) {
     return workspaceIDForSelector(monitor, selector);
 }
@@ -1086,6 +1122,8 @@ COverview::~COverview() {
         redrawSettleTimer.reset();
     }
     Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    previousGrid.clear();
+    leavingTiles.clear();
     images.clear(); // otherwise we get a vram leak
     Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     ensureOverviewCursorVisible(false, true);
@@ -1132,9 +1170,34 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
     const int64_t maxWorkspace = std::max<Hyprlang::INT>(0, **PMAXWS);
     std::string   selector     = skipEmpty ? "m" : "r";
     emptyTilesSelectable = skipEmpty;
-    crossMonitor = HyprlandAPI::intValue("plugin:hyprexpo:cross_monitor") && !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0;
+    const bool fixedFirst = !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0;
+    crossMonitor = fixedFirst && HyprlandAPI::intValue("plugin:hyprexpo:cross_monitor");
 
-    if (!methodCenter && !skipEmpty && maxWorkspace <= 0 && startedOn) {
+    if (fixedFirst && HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll")) {
+        // r~ indexes named workspaces before numbered ones and skips IDs
+        // assigned to other outputs. It never needs a temporary active workspace.
+        const auto named = std::ranges::count_if(State::workspaceState()->workspacesCopy(), [&](const auto& ws) {
+            return ws && ws->m_monitor == PMONITOR && ws->type() != Workspace::eWorkspaceType::SPECIAL && !ws->numberedID();
+        });
+        auto limit = maxWorkspace;
+        if (HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_limit")) {
+            // Keep gaps below the last workspace so numbered shortcuts still
+            // correspond to stable positions. Re-evaluate on every open.
+            int64_t last = 1;
+            for (const auto& ws : State::workspaceState()->workspacesCopy()) {
+                if (ws && ws->type() != Workspace::eWorkspaceType::SPECIAL && (crossMonitor || ws->m_monitor == PMONITOR))
+                    last = std::max(last, workspaceID(ws));
+            }
+            limit = limit > 0 ? std::min(limit, last) : last;
+        }
+        gridScroll.emplace(gridShape, HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_rows"), methodStartID, workspaceID(startedOn), limit,
+                           [this, named](int64_t index) {
+                               return crossMonitor ? index : workspaceIDForMonitor(pMonitor.lock(), "r~" + std::to_string(named + index));
+                           });
+        renderedTopRow = gridScroll->topRow();
+        if (*CConfigValue<Config::INTEGER>("animations:enabled"))
+            slideDurationMs = std::clamp<int64_t>(HyprlandAPI::intValue("plugin:hyprexpo:grid_scroll_duration"), 0, 500);
+    } else if (!methodCenter && !skipEmpty && maxWorkspace <= 0 && startedOn) {
         const int columns = Hyprexpo::gridColumnsToIncludeWorkspace(gridShape.cols, methodStartID, (int)workspaceID(startedOn),
                                                                    HyprexpoConfig::COLUMNS_MAX, **PROWS > 0 ? gridShape.rows : 0);
         gridShape = Hyprexpo::computeFixedGridShape(columns, **PROWS);
@@ -1142,7 +1205,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     images.resize(gridShape.cols * gridShape.rows);
 
-    const bool anchorSelector = !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
+    const bool anchorSelector = !gridScroll && !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
     if (anchorSelector) {
         PHLWORKSPACE PWORKSPACESTART;
         for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
@@ -1158,8 +1221,8 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         pMonitor->m_activeWorkspace = PWORKSPACESTART;
     }
 
-    if (crossMonitor) {
-        const auto ids = Hyprexpo::absoluteWorkspaceIDs(methodStartID, images.size(), maxWorkspace);
+    if (gridScroll || crossMonitor) {
+        const auto ids = gridScroll ? gridScroll->visibleIDs() : Hyprexpo::absoluteWorkspaceIDs(methodStartID, images.size(), maxWorkspace);
         for (size_t i = 0; i < images.size(); ++i)
             images[i].workspaceID = ids[i];
     } else if (methodCenter) {
@@ -1331,6 +1394,9 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     for (size_t i = 0; i < images.size(); ++i) {
         COverview::SWorkspaceImage& image = images[i];
+        image.box = tileBoxForIndex((int)i, pMonitor->m_size, GAP_WIDTH, 0.0, true);
+        if (gridScroll && !isTileValid(i))
+            continue;
 
         PHLWORKSPACE PWORKSPACE;
         for (const auto& w : State::workspaceState()->workspacesCopy()) {
@@ -1356,8 +1422,6 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
             image.wasActiveOnSource = owner && PWORKSPACE == owner->m_activeWorkspace;
             image.hadPinnedWindows = monitorHasPinnedPreviewWindows(owner);
         }
-
-        image.box = tileBoxForIndex((int)i, pMonitor->m_size, GAP_WIDTH, 0.0, true);
     }
     PMONITOR->m_activeWorkspace        = startedOn;
     startedOn->setVisible(true);
@@ -1377,13 +1441,15 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         size->setCallbackOnEnd([this](auto) { redrawAll(true); });
     }
 
-    openedID = currentid;
+    openedID = gridScroll ? tileForWorkspaceID(workspaceID(startedOn)) : currentid;
 
     ensureOverviewCursorVisible(true, true);
 
     lastMousePosLocal = g_pInputManager->getMouseCoordsInternal() - pMonitor->m_position;
     updateHoveredFromMouse();
     kbFocusID = openedID;
+    if (gridScroll)
+        ensureKbFocusInitialized();
 
     auto onCursorMove = [this](Event::SCallbackInfo& info) {
         if (closing)
@@ -1479,10 +1545,28 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         onCursorMove(info);
     });
     mouseButtonHook = Event::bus()->m_events.input.mouse.button.listen([onCursorSelect](const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) { onCursorSelect(event, info); });
+    if (gridScroll) {
+        mouseAxisHook = Event::bus()->m_events.input.mouse.axis.listen([this](const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
+            if (info.cancelled || closing || event.axis != WL_POINTER_AXIS_VERTICAL_SCROLL || event.source != WL_POINTER_AXIS_SOURCE_WHEEL || pointerOverview() != this)
+                return;
+            info.cancelled = true;
+            if (m_isSwiping || g_overviewDrag.state.active || !gridScroll->wheel(event.deltaDiscrete, event.delta))
+                return;
+            shiftGrid();
+        });
+    }
     touchDownHook = Event::bus()->m_events.input.touch.down.listen([onTouchSelect](const ITouch::SDownEvent& event, Event::SCallbackInfo& info) { onTouchSelect(event, info); });
     workspaceMoveHook = Event::bus()->m_events.window.moveToWorkspace.listen([this](PHLWINDOW window, PHLWORKSPACE workspace) { onWindowMoveToWorkspace(window, workspace); });
 
     enterSubmapIfEnabled();
+    watchPreviewSurfaces(true);
+}
+
+void COverview::watchPreviewSurfaces(bool sendInitialFrames) {
+    previewSurfaceCommitHooks.clear();
+    const auto PMONITOR = pMonitor.lock();
+    if (!PMONITOR)
+        return;
 
     // Inactive workspace commits do not damage the monitor. Recapture resized
     // client buffers after they arrive, without making content-only commits live.
@@ -1521,7 +1605,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
                 damage();
                 MON->scheduleFrame();
             }));
-        if (window->m_workspace != PMONITOR->m_activeWorkspace)
+        if (sendInitialFrames && window->m_workspace != PMONITOR->m_activeWorkspace)
             pendingPreviewFrames.emplace_back(surface);
     }
 

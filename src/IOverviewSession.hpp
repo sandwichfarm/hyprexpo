@@ -85,6 +85,7 @@ bool overviewRegistered(const IOverviewSession* overview);
 bool overviewOpen();
 std::vector<uint64_t> liveOverviewMonitorKeys();
 bool moveOverviewFocusAcrossMonitors(IOverviewSession* source, Hyprexpo::EDirection direction);
+void switchOverviewMonitor(IOverviewSession* source, Hyprexpo::EDirection direction);
 void closeOverviewsSelecting(IOverviewSession* selecting);
 void closeOverviews(bool switchToSelection);
 void forEachOverview(const std::function<void(IOverviewSession&)>& fn);

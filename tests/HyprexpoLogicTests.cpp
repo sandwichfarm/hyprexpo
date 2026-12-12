@@ -763,9 +763,58 @@ void checkScrollingMutationTransactions() {
     expect(nextUnusedOrdinaryWorkspaceID({1, 2, 3}) == 4, "terminal allocation advances past a dense positive workspace prefix");
 }
 
+void testGridScroll() {
+    using Hyprexpo::CGridScroll;
+    using IDs = std::vector<int64_t>;
+    const auto numbered = [](int64_t n) { return n; };
+    CGridScroll rows({3, 3}, 1, 1, 1, 0, numbered);
+    CGridScroll trimmed({3, 3}, 1, 1, 4, 11, numbered);
+    expect(trimmed.topRow() == 0 && trimmed.moveRow(1) && trimmed.topRow() == 1, "slide starts at the previous row");
+    expect(trimmed.visibleIDs() == IDs{4, 5, 6, 7, 8, 9, 10, 11, -1} && !trimmed.moveRow(1), "trim after 11 without compacting earlier slots");
+    expect(trimmed.wheel(-120, -15) && trimmed.topRow() == 0, "reversing returns to the first row");
+    expect(rows.visibleIDs() == IDs{1, 2, 3, 4, 5, 6, 7, 8, 9}, "scroll starts at first N");
+    expect(!rows.wheel(-120, -15), "up at the anchor does not wrap");
+    expect(rows.wheel(120, 15) && rows.visibleIDs() == IDs{4, 5, 6, 7, 8, 9, 10, 11, 12}, "one detent shifts exactly one row");
+    expect(rows.wheel(120, 15) && rows.visibleIDs().front() == 7, "second detent shows 7 through 15");
+    expect(rows.wheel(-240, -30) && rows.visibleIDs().front() == 1, "two detents reverse both steps");
+    expect(!rows.wheel(30, 3.75) && !rows.wheel(60, 7.5) && rows.wheel(30, 3.75), "value120 fractions accumulate without double-counting delta");
+    expect(!rows.wheel(60, 0) && rows.wheel(-120, 0) && rows.visibleIDs().front() == 1, "direction change discards the previous fraction");
+    expect(rows.wheel(0, 15) && !rows.wheel(0, 0) && rows.visibleIDs().front() == 4, "smooth-only wheel and stop event");
+    expect(!rows.wheel(0, std::numeric_limits<double>::infinity()), "ignore malformed wheel delta");
+
+    CGridScroll page({3, 3}, 3, 1, 11, 20, numbered);
+    expect(page.visibleIDs() == IDs{10, 11, 12, 13, 14, 15, 16, 17, 18}, "open on the page containing the current workspace");
+    expect(page.wheel(120, 0) && page.visibleIDs() == IDs{19, 20, -1, -1, -1, -1, -1, -1, -1}, "last page retains non-selectable padding");
+    expect(!page.wheel(120, 0) && page.wheel(-120, 0) && page.visibleIDs().front() == 10, "end does not drift or skip the previous page");
+    expect(page.moveRow(-1) && page.visibleIDs().front() == 7, "up at the top edge reveals one row even with a page-sized wheel");
+    expect(page.moveRow(1) && page.visibleIDs().front() == 10, "down at the bottom edge returns to the same column");
+    expect(page.moveRow(1) && page.visibleIDs() == IDs{13, 14, 15, 16, 17, 18, 19, 20, -1}, "keyboard can reveal a partial last row");
+    expect(!page.moveRow(1) && !page.wheel(120, 0), "the keyboard and wheel both stop once the last row is visible");
+    expect(page.wheel(-120, 0) && page.visibleIDs().front() == 4 && page.moveRow(-1) && !page.moveRow(-1), "keyboard and wheel share the same first row");
+    expect(page.moveRow(1) && page.wheel(240, 0) && page.visibleIDs().front() == 13, "multi-detent scrolling after a key never skips past the final row");
+    CGridScroll rectangle({4, 2}, 10, 11, 9, 27, numbered);
+    expect(rectangle.visibleIDs().front() == 11 && rectangle.wheel(120, 0) && rectangle.visibleIDs().front() == 19, "clamp to one rectangular page from a non-one anchor");
+    CGridScroll cap({3, 3}, 0, 1, 11, 13, numbered);
+    expect(cap.visibleIDs().front() == 4 && cap.wheel(120, 0) && cap.visibleIDs() == IDs{7, 8, 9, 10, 11, 12, 13, -1, -1},
+           "minimum row step keeps the active workspace visible without widening");
+    expect(!cap.wheel(120, 0), "stop as soon as the last row is in view");
+
+    // Positions 1..5 resolve to IDs 1, 3, 5, 7, 9. Foreign IDs do not consume cells.
+    CGridScroll local({2, 2}, 1, 2, 11, 14, [](int64_t n) { return n * 2 - 1; });
+    expect(local.visibleIDs() == IDs{7, 9, 11, 13} && !local.wheel(120, 0), "monitor-local rank determines both opening and final row");
+    expect(local.wheel(-120, 0) && local.visibleIDs() == IDs{3, 5, 7, 9}, "foreign first ID advances to the first local slot");
+    CGridScroll empty({2, 1}, 1, 10, 2, 5, numbered);
+    expect(empty.visibleIDs() == IDs{-1, -1} && !empty.wheel(120, 0), "an empty capped range stays empty");
+
+    constexpr int64_t last = std::numeric_limits<uint32_t>::max();
+    CGridScroll distant({2, 1}, 1, 1, last, 0, numbered);
+    expect(distant.visibleIDs() == IDs{last, -1} && !distant.wheel(std::numeric_limits<int32_t>::max(), 0), "the final numbered workspace has no overflow successor");
+}
+
 }
 
 int main() {
+    testGridScroll();
     {
         struct Tile {
             int monitor;

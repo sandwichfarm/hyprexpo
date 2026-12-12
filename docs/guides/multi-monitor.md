@@ -52,7 +52,11 @@ empty and not yet created, so a monitor bound to 11–20 always starts its grid 
 first tile rather than 12–20. Named and compound rules such as `name:mail` or
 `r[1-5]w[1]` reserve no IDs.
 
-`first <workspace>` anchors the grid to a fixed workspace and counts upward, so
+With [`grid_scroll = 1`](../configuration/options#scrolling-a-fixed-grid),
+a sequential `first` grid keeps its dimensions and shifts by whole rows
+to include the active workspace. Each monitor scrolls independently.
+
+By default, `first <workspace>` anchors the grid to a fixed workspace and counts upward, so
 the configured `columns` normally bound how many workspaces are visible. When
 the currently active workspace sits past the last tile (for example `first 1`
 with `columns = 3` shows workspaces 1–9, but the active workspace is 10), the
@@ -67,6 +71,18 @@ positive `rows`, only columns grow: `columns = 3`, `rows = 2`, `first 1` grows t
 four columns and two rows when workspace 7 is active. Rows are never silently
 increased. At the seven-column limit this remains best effort, so a one-row grid
 cannot include an active workspace more than seven slots from its first anchor.
+
+## Moving One Overview
+
+Open with `toggle` and use the [monitor bindings](../configuration/keyboard#move-a-single-grid-between-monitors).
+The source monitor returns to its desktop. The destination shows its own
+grid, initialized from its current workspace. Monitor focus and the cursor
+follow the grid. Neither monitor changes workspaces until you confirm.
+Cancel returns to the original monitor and cursor position if still available.
+
+This action is for grid-to-grid transfers. Use `overview_mode = grid` for
+mixed layouts. Transfers are ignored during a drag or swipe. When multiple
+overviews are already open, the bindings use ordinary horizontal navigation.
 
 ## Opening on Every Monitor
 

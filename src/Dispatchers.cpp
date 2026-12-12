@@ -606,7 +606,19 @@ static SDispatchResult onKbFocusDispatcher(std::string arg) {
         return {};
     }
 
-    return {.success = false, .error = "invalid arg. expected left|right|up|down"};
+    if (arg == "monitor-left" || arg == "monitor-right") {
+        const bool left = arg == "monitor-left";
+        if (State::monitorState()->monitors().size() == 1 || g_overviews.size() != 1)
+            OV->onKbMoveFocus(left ? "left" : "right");
+        else {
+            renderingOverview = true;
+            switchOverviewMonitor(OV, left ? Hyprexpo::EDirection::Left : Hyprexpo::EDirection::Right);
+            renderingOverview = false;
+        }
+        return {};
+    }
+
+    return {.success = false, .error = "invalid arg. expected left|right|up|down|monitor-left|monitor-right"};
 }
 
 static SDispatchResult onKbConfirmDispatcher(std::string arg) {

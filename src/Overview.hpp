@@ -115,8 +115,14 @@ class COverview final : public IOverviewSession {
     };
 
   private:
+    friend void switchOverviewMonitor(IOverviewSession*, Hyprexpo::EDirection);
+    PHLMONITORREF returnMonitor;
+    Vector2D      returnCursor;
     void       redrawID(int id, bool forcelowres = false);
     void       redrawAll(bool forcelowres = false);
+    void       shiftGrid();
+    void       refreshGridScroll();
+    void       watchPreviewSurfaces(bool sendInitialFrames);
     void       onWorkspaceChange();
     void       fullRender(Render::CRenderContext& ctx) override;
     Hyprexpo::SGridShape currentGridShape() const;
@@ -130,7 +136,7 @@ class COverview final : public IOverviewSession {
     void       ensureKbFocusInitialized();
     bool       isTileValid(int id) const;
     bool       moveFocus(int dx, int dy);
-    int        tileForWorkspaceID(int wsid) const;
+    int        tileForWorkspaceID(int64_t wsid) const;
     int        tileForVisibleIndex(int vIdx) const;
     void       beginWindowDrag();
     bool       finishWindowDrag();
@@ -150,6 +156,19 @@ class COverview final : public IOverviewSession {
     bool       dynamicGrid = false;
     bool       emptyTilesSelectable = false;
     Hyprexpo::SGridShape gridShape{3, 3};
+    std::optional<Hyprexpo::CGridScroll> gridScroll;
+    std::vector<SWorkspaceImage> previousGrid;
+    struct SLeavingTile {
+        int index;
+        int rowOffset;
+        SP<Render::IFramebuffer> fb;
+    };
+    std::vector<SLeavingTile> leavingTiles;
+    int64_t renderedTopRow = 0;
+    int slideDurationMs = 0;
+    double slideStartRows = 0;
+    double slidePixels = 0;
+    std::chrono::steady_clock::time_point slideStart;
     int        GAP_WIDTH   = 5;
     CHyprColor BG_COLOR    = CHyprColor{0.1, 0.1, 0.1, 1.0};
 
@@ -182,6 +201,7 @@ class COverview final : public IOverviewSession {
 
     CHyprSignalListener          mouseMoveHook;
     CHyprSignalListener          mouseButtonHook;
+    CHyprSignalListener          mouseAxisHook;
     CHyprSignalListener          touchMoveHook;
     CHyprSignalListener          touchDownHook;
     CHyprSignalListener          workspaceMoveHook;
