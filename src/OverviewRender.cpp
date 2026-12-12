@@ -267,6 +267,15 @@ void COverview::close(bool switchToSelection) {
 
     resetSubmapIfNeeded();
 
+    if (!switchToSelection) {
+        const auto origin = returnMonitor.lock();
+        if (origin && State::monitorState()->contains(origin)) {
+            (void)Config::Actions::focusMonitor(origin);
+            if (State::monitorState()->query().vec(returnCursor).run() == origin)
+                (void)Config::Actions::moveCursor(returnCursor);
+        }
+    }
+
     if (images.empty()) {
         destroyOverview(this);
         return;

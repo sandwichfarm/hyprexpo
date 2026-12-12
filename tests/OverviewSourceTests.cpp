@@ -1036,6 +1036,14 @@ int main() {
     expectOrder(sessionSource, "plugin:hyprexpo:overview_mode", "detectedScrolling", "overview mode is read before scrolling layout detection runs");
     expectOrder(sessionSource, "forcedGrid", "workspaceUsesScrollingLayout(startedOn)", "a forced-grid preference can short-circuit scrolling layout detection");
     expectContains(dispatchersSource, "createOverview(monitor)", "dispatcher creates sessions through the monitor registry");
+    const auto transfer = extractFunction(source, "void switchOverviewMonitor(");
+    expectContains(dispatchersSource, "monitor-left", "horizontal monitor movement is explicitly bound");
+    expectContains(dispatchersSource, "monitor-right", "a right monitor binding is available");
+    expectContains(transfer, "relativeTo(from).inDirection(dir)", "monitor transfer uses the layout relative to the displayed grid");
+    expectContains(transfer, "g_overviewDrag.state.active", "an active drag cannot lose its overview");
+    expectOrder(transfer, "createOverview(to)", "destroyOverview(grid)", "the new grid takes over before the old submap is released");
+    expectAbsent(transfer, "changeWorkspace(", "monitor transfer never commits a workspace");
+    expectContains(closeOverview, "returnMonitor.lock()", "cancel checks the weak origin before returning");
     expectContains(source, "createOverviewSession(monitor->m_activeWorkspace, monitor, swipe)", "registry passes the explicit monitor to the sole session factory");
     expectContains(dispatchersSource, "failed to initialize native scrolling overview", "dispatcher reports fail-closed scrolling creation");
     expectContains(gestureSource, "createOverview(monitor, true)", "gesture creates sessions through the monitor registry and sole factory");

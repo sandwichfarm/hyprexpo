@@ -106,6 +106,18 @@ The public site and docs should not claim full release readiness until this runt
    verify the original four-column expansion. Check that centered grids,
    dynamic grids and skip-empty grids retain their input behavior.
 
+## Single overview monitor transfer
+
+1. On two side-by-side outputs, open one grid on the left. Bind the arrow
+   keys to `kb_focus monitor-left` and `kb_focus monitor-right`.
+2. Press Right. Verify the left output shows its original desktop and the
+   right shows its own overview. Both active workspace IDs must be unchanged.
+3. Press Left, Right, then cancel. Check the initial monitor, cursor position,
+   active workspaces and previous submap.
+4. Repeat and confirm a different workspace on the right. Verify the left
+   workspace stays unchanged. Disconnect the secondary display and check
+   that the same arrows can navigate the remaining grid.
+
 ## Cross-monitor fixed-grid acceptance
 
 Launch an isolated two-output session with

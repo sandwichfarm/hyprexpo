@@ -72,6 +72,18 @@ four columns and two rows when workspace 7 is active. Rows are never silently
 increased. At the seven-column limit this remains best effort, so a one-row grid
 cannot include an active workspace more than seven slots from its first anchor.
 
+## Moving One Overview
+
+Open with `toggle` and use the [monitor bindings](../configuration/keyboard#move-a-single-grid-between-monitors).
+The source monitor returns to its desktop. The destination shows its own
+grid, initialized from its current workspace. Monitor focus and the cursor
+follow the grid. Neither monitor changes workspaces until you confirm.
+Cancel returns to the original monitor and cursor position if still available.
+
+This action is for grid-to-grid transfers. Use `overview_mode = grid` for
+mixed layouts. Transfers are ignored during a drag or swipe. When multiple
+overviews are already open, the bindings use ordinary horizontal navigation.
+
 ## Opening on Every Monitor
 
 By default the overview opens only on the monitor under the cursor. Append `all`

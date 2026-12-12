@@ -986,6 +986,45 @@ static void ensureOverviewCursorVisible(bool forceOverviewShape = false, bool re
         g_pInputManager->simulateMouseMovement();
 }
 
+void switchOverviewMonitor(IOverviewSession* source, Hyprexpo::EDirection direction) {
+    auto* const grid = dynamic_cast<COverview*>(source);
+    if (!grid || grid->closing || grid->isSwiping() || g_overviewDrag.state.active || g_overviews.size() != 1)
+        return;
+    const auto from = grid->monitor();
+    if (!from)
+        return;
+    const auto dir = direction == Hyprexpo::EDirection::Left ? Math::DIRECTION_LEFT : Math::DIRECTION_RIGHT;
+    const auto to = State::monitorState()->query().relativeTo(from).inDirection(dir).run();
+    if (!to || to == from || !to->m_activeWorkspace)
+        return;
+
+    // Construct first so the submap stays installed and a failed transfer
+    // leaves the old overview usable. Only the destination survives this dispatch.
+    const auto cursor = g_pInputManager->getMouseCoordsInternal();
+    auto* const session = createOverview(to);
+    auto* const next = dynamic_cast<COverview*>(session);
+    if (!next) {
+        if (session)
+            destroyOverview(session);
+        return;
+    }
+    const auto origin = grid->returnMonitor.lock();
+    next->returnMonitor = origin ? origin : from;
+    next->returnCursor = origin ? grid->returnCursor : cursor;
+    next->size->setCallbackOnEnd(nullptr);
+    next->size->setValueAndWarp(to->m_size);
+    next->pos->setValueAndWarp(Vector2D{});
+    destroyOverview(grid);
+    g_keyboardOverviewMonitor = to;
+    (void)Config::Actions::focusMonitor(to);
+    (void)Config::Actions::moveCursor(to->m_position + to->m_size / 2.0);
+    ensureOverviewCursorVisible(true, true);
+    g_pHyprRenderer->damageMonitor(from);
+    from->scheduleFrame();
+    next->damage();
+    to->scheduleFrame();
+}
+
 WORKSPACEID workspaceIDForMonitor(const PHLMONITOR& monitor, const std::string& selector) {
     return workspaceIDForSelector(monitor, selector);
 }

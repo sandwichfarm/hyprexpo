@@ -25,6 +25,23 @@ If the last row is short, focus moves to its nearest available cell.
 cross-monitor navigation still apply when there are no more rows in that
 direction. Left and right keep their usual behavior.
 
+## Move a single grid between monitors
+
+Use `monitor-left` and `monitor-right` to move the overview directly to a
+neighboring monitor. Replace the left and right bindings inside the
+`hyprexpo` submap and keep H and L for moving between cells.
+
+```lua
+hl.bind("left",  function() hl.plugin.hyprexpo.kb_focus("monitor-left") end)
+hl.bind("right", function() hl.plugin.hyprexpo.kb_focus("monitor-right") end)
+hl.bind("h",     function() hl.plugin.hyprexpo.kb_focus("left") end)
+hl.bind("l",     function() hl.plugin.hyprexpo.kb_focus("right") end)
+```
+
+With one monitor these actions move between cells as usual. With multiple
+monitors and one open grid, a missing neighbor leaves the grid where it is.
+See [multi-monitor placement](../guides/multi-monitor#moving-one-overview).
+
 ## Binds
 
 Set `plugin:hyprexpo:number_key_mode = passthrough` when defining digit binds

@@ -115,6 +115,9 @@ class COverview final : public IOverviewSession {
     };
 
   private:
+    friend void switchOverviewMonitor(IOverviewSession*, Hyprexpo::EDirection);
+    PHLMONITORREF returnMonitor;
+    Vector2D      returnCursor;
     void       redrawID(int id, bool forcelowres = false);
     void       redrawAll(bool forcelowres = false);
     void       shiftGrid();
