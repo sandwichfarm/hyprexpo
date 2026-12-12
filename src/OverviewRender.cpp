@@ -625,8 +625,9 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
         if (!tex || tex->m_texID == 0) {
             const int fsz = std::max(8, (int)std::round(baseF * scaleMul));
             Vector2D  buf{std::max(32, fsz * std::max(2, (int)label.size())), std::max(24, fsz + 8)};
-            sz  = buf;
             tex = renderNumberTexture(label, col, buf, MON->m_scale, fsz);
+            if (tex)
+                sz = tex->m_size;
         }
 
         if (!tex || tex->m_texID == 0)

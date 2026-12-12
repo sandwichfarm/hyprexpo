@@ -317,15 +317,12 @@ bool isGradientBorderSpec(const std::string& borderSpec) {
 }
 
 SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprColor& color, const Vector2D& bufferSize, const float scale, const int fontSize) {
-    const auto CAIROSURFACE = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bufferSize.x, bufferSize.y);
-    const auto CAIRO        = cairo_create(CAIROSURFACE);
-
-    cairo_save(CAIRO);
-    cairo_set_operator(CAIRO, CAIRO_OPERATOR_CLEAR);
-    cairo_paint(CAIRO);
-    cairo_restore(CAIRO);
-
-    PangoLayout* layout = pango_cairo_create_layout(CAIRO);
+    // Measure at the actual output scale before allocating the texture.
+    auto* measureSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 0, 0);
+    auto* measure = cairo_create(measureSurface);
+    PangoLayout* layout = pango_cairo_create_layout(measure);
+    cairo_destroy(measure);
+    cairo_surface_destroy(measureSurface);
     pango_layout_set_text(layout, text.c_str(), -1);
 
     // font options from config
@@ -354,23 +351,19 @@ SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprCol
         pango_attr_list_unref(attrs);
     }
 
-    pango_layout_set_width(layout, bufferSize.x * PANGO_SCALE);
-    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
-
+    // The unwrapped ink bounds include glyph bearings and italic overhang.
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(layout, &ink, nullptr);
+    const int width  = std::max(static_cast<int>(bufferSize.x), ink.width + 2);
+    const int height = std::max(static_cast<int>(bufferSize.y), ink.height + 2);
+    const auto CAIROSURFACE = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    const auto CAIRO        = cairo_create(CAIROSURFACE);
     cairo_set_source_rgba(CAIRO, color.r, color.g, color.b, color.a);
 
-    PangoRectangle ink_rect, logical_rect;
-    pango_layout_get_extents(layout, &ink_rect, &logical_rect);
-
-    // center inside the provided buffer using ink rect (accounts for glyph bearings)
-    const int    inkW   = std::max(0, ink_rect.width / PANGO_SCALE);
-    const int    inkH   = std::max(0, ink_rect.height / PANGO_SCALE);
-    const int    inkX   = ink_rect.x / PANGO_SCALE; // can be negative
-    const int    inkY   = ink_rect.y / PANGO_SCALE; // can be negative
     auto* const* PCENTERADJX = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_x")->getDataStaticPtr();
     auto* const* PCENTERADJY = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_y")->getDataStaticPtr();
-    const double xOffset = (bufferSize.x - inkW) / 2.0 - inkX + **PCENTERADJX;
-    const double yOffset = (bufferSize.y - inkH) / 2.0 - inkY + **PCENTERADJY;
+    const double xOffset = (width - ink.width) / 2.0 - ink.x + **PCENTERADJX;
+    const double yOffset = (height - ink.height) / 2.0 - ink.y + **PCENTERADJY;
 
     cairo_move_to(CAIRO, xOffset, yOffset);
     pango_cairo_show_layout(CAIRO, layout);

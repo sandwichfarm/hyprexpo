@@ -399,6 +399,11 @@ int main() {
     expect(finishDrag.find("\"left_ptr\"") == std::string::npos,
            "release cannot restore the cursor outside centralized reset");
 
+    const auto numberTexture = extractFunction(source, "SP<Render::ITexture> renderNumberTexture(");
+    expectContains(numberTexture, "pango_layout_get_pixel_extents", "measure the scaled ink before drawing multi-digit labels");
+    expectAbsent(numberTexture, "pango_layout_set_width", "workspace numbers remain on one line");
+    expectContains(readFile("src/OverviewRender.cpp"), "sz = tex->m_size", "label placement uses the measured texture dimensions");
+
     const auto overviewConstructor = extractFunction(source, "COverview::COverview(");
     expectContains(configSource, "\"plugin:hyprexpo:rows\"", "explicit fixed rows are registered as configuration");
     expectContains(source, "{\"plugin:hyprexpo:rows\", HyprexpoConfig::ROWS_DEFAULT}", "row fallback uses the shared default");
