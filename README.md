@@ -162,6 +162,7 @@ For a dynamic grid with workspace labels and a wallpaper background:
 plugin {
     hyprexpo {
         dynamic_grid = 1
+        skip_empty = 1 # 0 (default) also shows empty workspaces
         fill_gaps = 0
         mru_sort = 0
         show_workspace_names = 1

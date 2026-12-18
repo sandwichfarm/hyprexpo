@@ -956,11 +956,32 @@ int main() {
     const auto distantGapFill = expandDynamicWorkspaceIDs({1, 5000}, true, 64);
     expect(!distantGapFill.has_value(), "distant fill_gaps range is rejected before allocation");
 
-    const auto extremeGapFill = expandDynamicWorkspaceIDs({std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()}, true, 64);
+    const auto extremeGapFill = expandDynamicWorkspaceIDs({1, std::numeric_limits<int64_t>::max()}, true, 64);
     expect(!extremeGapFill.has_value(), "fill_gaps span check cannot overflow");
 
     const auto sparseWithoutFill = expandDynamicWorkspaceIDs({1, 5000}, false, 64);
     expect(sparseWithoutFill == std::optional<std::vector<int64_t>>{{1, 5000}}, "disabled fill_gaps preserves sparse workspace IDs");
+
+    const auto namedGapFill = expandDynamicWorkspaceIDs({4, -1337, 2}, true, 64);
+    expect(namedGapFill == std::optional<std::vector<int64_t>>{{-1337, 2, 3, 4}}, "named workspaces stay visible without widening the fill_gaps range");
+    const auto onlyNamedGapFill = expandDynamicWorkspaceIDs({-1337, -1340}, true, 64);
+    expect(onlyNamedGapFill == std::optional<std::vector<int64_t>>{{-1340, -1337}}, "fill_gaps never fills between named workspaces");
+    expect(!expandDynamicWorkspaceIDs({-1337, 1, 5000}, true, 64).has_value(), "named workspaces do not hide an oversized numbered range");
+
+    expect(includeInDynamicGrid(2, 0, false), "skip_empty = 0 keeps empty workspaces in the dynamic grid");
+    expect(!includeInDynamicGrid(2, 0, true), "skip_empty = 1 drops empty workspaces from the dynamic grid");
+    expect(includeInDynamicGrid(2, 1, false) && includeInDynamicGrid(2, 1, true), "occupied workspaces are always in the dynamic grid");
+    expect(!includeInDynamicGrid(-1, 0, false), "empty named workspaces do not add an unselectable tile");
+    expect(includeInDynamicGrid(-1, 1, false) && includeInDynamicGrid(-1, 1, true), "occupied named workspaces stay in the dynamic grid");
+
+    using IDs = std::vector<int64_t>;
+    expect(clampDynamicWorkspaceIDs({1, 2, 3}, 3, 3) == IDs{1, 2, 3}, "dynamic grids at the tile limit are unchanged");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 1, 3) == IDs{1, 2, 3}, "clamping keeps a leading current workspace");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 3, 3) == IDs{1, 2, 3}, "clamping keeps a current workspace on the limit");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 4, 3) == IDs{1, 2, 4}, "clamping keeps a current workspace just past the limit");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 5, 3) == IDs{1, 2, 5}, "clamping keeps a trailing current workspace");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 9, 3) == IDs{1, 2, 3}, "clamping does not add a current workspace that was filtered out");
+    expect(clampDynamicWorkspaceIDs({1, 2}, 1, 0).empty(), "a zero tile limit yields no tiles");
 
     expect(!shouldShowWorkspaceLabel(false, "always", true, true, true), "modern label_enable disables labels in dynamic mode");
     expect(!shouldShowWorkspaceLabel(true, "never", true, true, true), "modern label_show never hides labels in dynamic mode");
@@ -1446,6 +1467,45 @@ int main() {
             expect(MALFORMED.iconFor("zen").has_value(), "malformed entries do not hide valid icons");
         } catch (const fs::filesystem_error&) {
             expect(false, "malformed icon paths must not throw into the renderer");
+        }
+
+        // Papirus-Dark style overlay: most size dirs are symlinks into the base theme (#193).
+        write("overlay/icons/Base/48x48/apps/foot.svg");
+        write("overlay/icons/Base/48x48/apps/base-only.svg");
+        write("overlay/icons/Dark/index.theme", "[Icon Theme]\nName=Dark\nInherits=Parent,hicolor\n");
+        write("overlay/icons/Dark/16x16/apps/foot.svg");
+        write("overlay/icons/Dark/16x16/apps/dark-only.svg");
+        write("overlay/icons/Parent/index.theme", "[Icon Theme]\nInherits=Dark,Grandparent\n");
+        write("overlay/icons/Parent/48x48/apps/parent-only.png");
+        write("overlay/icons/Grandparent/index.theme", "[Icon Theme]\nInherits=..,.\n");
+        write("overlay/icons/Grandparent/scalable/apps/grand-only.svg");
+        write("overlay/icons/Grandparent/48x48/apps/grand-only.svg");
+        write("overlay/icons/stray/48x48/apps/stray-only.svg");
+        write("overlay/icons/hicolor/48x48/apps/foot.png");
+        write("overlay/icons/hicolor/48x48/apps/base-only.png");
+        write("overlay/icons/hicolor/48x48/apps/grand-only.png");
+        fs::create_directory_symlink("../Base/48x48", ROOT / "overlay/icons/Dark/48x48");
+        fs::create_directory_symlink("16x16", ROOT / "overlay/icons/Dark/16x16@2x");
+        fs::create_directory_symlink("..", ROOT / "overlay/icons/Dark/16x16/apps/up");
+        fs::create_directory_symlink("missing-dir", ROOT / "overlay/icons/Dark/dangling");
+        fs::create_symlink("missing.svg", ROOT / "overlay/icons/Dark/16x16/apps/dangling.svg");
+        fs::create_symlink("self.svg", ROOT / "overlay/icons/Dark/16x16/apps/self.svg");
+        try {
+            const Hyprexpo::CIconIndex OVERLAY({
+                .dataDirs = {ROOT / "overlay"},
+                .iconDirs = {},
+                .themes   = {"Dark", "hicolor"},
+            });
+            auto overlayIcon = [&](const std::string& name) { return OVERLAY.iconFor(name).value_or(fs::path{}).lexically_relative(ROOT).string(); };
+            expect(overlayIcon("base-only") == "overlay/icons/Dark/48x48/apps/base-only.svg", "symlinked size dirs of the GTK theme are indexed before hicolor");
+            expect(overlayIcon("foot") == "overlay/icons/Dark/48x48/apps/foot.svg", "the larger of two same-theme svgs wins");
+            expect(overlayIcon("dark-only") == "overlay/icons/Dark/16x16/apps/dark-only.svg", "real overlay dirs are still indexed");
+            expect(overlayIcon("parent-only") == "overlay/icons/Parent/48x48/apps/parent-only.png", "Inherits themes are searched");
+            expect(overlayIcon("grand-only") == "overlay/icons/Grandparent/scalable/apps/grand-only.svg", "Inherits is followed transitively and beats hicolor");
+            expect(!OVERLAY.iconFor("dangling") && !OVERLAY.iconFor("self"), "broken icon links are skipped");
+            expect(!OVERLAY.iconFor("stray-only"), "Inherits=.. cannot walk the whole icon base");
+        } catch (const fs::filesystem_error&) {
+            expect(false, "symlinked icon theme dirs must not throw into the renderer");
         }
 
         fs::remove_all(ROOT);
