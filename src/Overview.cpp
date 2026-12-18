@@ -1142,7 +1142,8 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     images.resize(gridShape.cols * gridShape.rows);
 
-    const bool anchorSelector = !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
+    // Dynamic grids enumerate existing workspaces below; creating an anchor would add an empty tile.
+    const bool anchorSelector = !dynamicGrid && !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
     if (anchorSelector) {
         PHLWORKSPACE PWORKSPACESTART;
         for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
@@ -1282,13 +1283,14 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         const int64_t currentWorkspaceID = startedOn ? workspaceID(startedOn) : activeWorkspaceID(MON);
 
         for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
-            if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != MON || (skipEmpty && workspace->getWindowCount() <= 0))
+            if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != MON || !Hyprexpo::includeInDynamicGrid(workspaceID(workspace), workspace->getWindowCount(), skipEmpty))
                 continue;
 
             visibleWorkspaceIDs.push_back(workspaceID(workspace));
         }
 
-        if (visibleWorkspaceIDs.empty() && currentWorkspaceID != WORKSPACE_INVALID)
+        // Keep one tile even when the current workspace is named and has no numbered ID.
+        if (visibleWorkspaceIDs.empty())
             visibleWorkspaceIDs.push_back(currentWorkspaceID);
 
         const auto expandedWorkspaceIDs =
@@ -1298,6 +1300,12 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         else {
             visibleWorkspaceIDs = *Hyprexpo::expandDynamicWorkspaceIDs(visibleWorkspaceIDs, false, HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
             Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] fill_gaps range exceeds {} tiles; using sparse workspace IDs", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
+        }
+
+        if (visibleWorkspaceIDs.size() > HyprexpoConfig::DYNAMIC_GRID_MAX_TILES) {
+            Log::logger->log(Log::WARN, Log::logFnName(), "[hyprexpo] dynamic grid limited to {} of {} workspaces", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES,
+                             visibleWorkspaceIDs.size());
+            visibleWorkspaceIDs = Hyprexpo::clampDynamicWorkspaceIDs(std::move(visibleWorkspaceIDs), currentWorkspaceID, HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
         }
 
         if (**PMRUSORT) {

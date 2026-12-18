@@ -201,6 +201,10 @@ std::vector<std::string> splitCommaList(const std::string& value);
 SGridShape               computeDynamicGridShape(int visibleCount);
 SGridShape               computeFixedGridShape(int64_t columns, int64_t rows);
 std::optional<std::vector<int64_t>> expandDynamicWorkspaceIDs(const std::vector<int64_t>& workspaceIDs, bool fillGaps, std::size_t maxExpandedWorkspaces);
+// Empty named workspaces have no numbered ID to label or select, so they never get a tile.
+bool                     includeInDynamicGrid(int64_t workspaceID, int windowCount, bool skipEmpty);
+// Expects sorted IDs. Keeps currentWorkspaceID when it is present, but never adds it.
+std::vector<int64_t>     clampDynamicWorkspaceIDs(std::vector<int64_t> workspaceIDs, int64_t currentWorkspaceID, std::size_t maxWorkspaces);
 SSize                    aspectCorrectTileSize(double screenW, double screenH, int cols, int rows, double gap);
 STileLayout              computeTileLayout(int index, int visibleCount, SGridShape shape, SSize total, double gap, bool centerPartialRows);
 int                      tileIndexAtPoint(double x, double y, int visibleCount, SGridShape shape, SSize total, double gap, bool centerPartialRows);

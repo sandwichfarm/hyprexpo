@@ -90,18 +90,22 @@ plugin {
 }
 ```
 
-Dynamic grids count existing ordinary workspaces on the current monitor, including
+Dynamic grids count existing numbered workspaces on the current monitor, including
 empty workspaces by default (`skip_empty = 0`). Special workspaces and workspaces
 on other monitors are excluded. Set `skip_empty = 1` to include only workspaces
 with windows; if none qualify, the current workspace remains as a fallback.
 Previously, dynamic grids always filtered out empty workspaces regardless of
 `skip_empty`; set it to `1` to retain that behavior.
 
+A dynamic grid shows at most 64 workspaces. Beyond that, the lowest IDs are kept
+along with the current workspace if it belongs to the grid.
+
 Workspace rules alone do not add uncreated workspaces to this count. To keep an
 inactive empty workspace available, use a persistent workspace. With
 `fill_gaps = 0`, only the enumerated workspaces are shown; `fill_gaps = 1` can
 add missing IDs between the smallest and largest included IDs, including empty
-workspaces even when `skip_empty = 1`. Close and reopen the overview after
+workspaces even when `skip_empty = 1`. Named workspaces are shown only
+when they contain windows and do not affect the filled range. Close and reopen the overview after
 changing these options. For native scrolling layouts, set `overview_mode = grid`
 to use this workspace grid.
 
