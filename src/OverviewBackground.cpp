@@ -29,7 +29,7 @@ std::list<SCachedBackground> backgroundCache;
 }
 
 void clearOverviewBackgroundCache() {
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     backgroundCache.clear();
 }
 
@@ -38,7 +38,7 @@ void COverviewBackground::update(const PHLMONITOR& monitor) {
         return;
     m_dirty = false;
     m_size = monitor->m_transformedSize;
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     m_texture.reset();
 
     std::string path = CompatHyprlandAPI::stringValue("plugin:hyprexpo:bg_image");
@@ -64,7 +64,7 @@ void COverviewBackground::update(const PHLMONITOR& monitor) {
     try {
         Hyprgraphics::CImage image(path);
         if (!image.success()) {
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] Cannot load bg_image '{}': {}", path, image.getError());
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] Cannot load bg_image '{}': {}", path, image.getError());
             return;
         }
         const auto source = image.cairoSurface();
@@ -94,10 +94,10 @@ void COverviewBackground::update(const PHLMONITOR& monitor) {
         cairo_surface_flush(surface.get());
         Hyprexpo::Background::blur(cairo_image_surface_get_data(surface.get()), width, height, cairo_image_surface_get_stride(surface.get()), radius);
         cairo_surface_mark_dirty(surface.get());
-        m_texture = g_pHyprRenderer->createTexture(surface.get());
+        m_texture = Render::renderer()->createTexture(surface.get());
         backgroundCache.front().texture = m_texture;
     } catch (const std::exception& error) {
-        Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] Cannot prepare bg_image '{}': {}", path, error.what());
+        Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] Cannot prepare bg_image '{}': {}", path, error.what());
     }
 }
 
@@ -105,6 +105,6 @@ bool COverviewBackground::render(Render::CRenderContext& ctx, const PHLMONITOR& 
     if (!monitor || !m_texture)
         return false;
     CRegion damage{0, 0, INT16_MAX, INT16_MAX};
-    Render::GL::g_pHyprOpenGL->renderTexture(ctx, m_texture, CBox{{0, 0}, monitor->m_transformedSize}, {.damage = &damage, .a = alpha});
+    Render::GL::gl()->renderTexture(ctx, m_texture, CBox{{0, 0}, monitor->m_transformedSize}, {.damage = &damage, .a = alpha});
     return true;
 }

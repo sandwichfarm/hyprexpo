@@ -24,14 +24,14 @@
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/animation/WorkspaceAnimationController.hpp>
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
 #include <hyprland/src/helpers/varlist/VarList.hpp>
 #include <hyprland/src/helpers/Format.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <drm_fourcc.h>
 #undef private
 #undef protected
@@ -374,7 +374,7 @@ SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprCol
 
     cairo_surface_flush(CAIROSURFACE);
 
-    auto tex = g_pHyprRenderer->createTexture(CAIROSURFACE);
+    auto tex = Render::renderer()->createTexture(CAIROSURFACE);
     if (tex) {
         tex->setTexParameter(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         tex->setTexParameter(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -428,7 +428,7 @@ void restoreWorkspacePreviewState(const PHLWORKSPACE& workspace, const SWorkspac
 std::vector<std::pair<PHLWORKSPACE, SWorkspacePreviewState>> applyExclusiveWorkspacePreviewState(const PHLWORKSPACE& targetWorkspace) {
     std::vector<std::pair<PHLWORKSPACE, SWorkspacePreviewState>> states;
 
-    for (const auto& workspaceRef : State::workspaceState()->workspaces()) {
+    for (const auto& workspaceRef : State::Workspace::state()->workspaces()) {
         const auto workspace = workspaceRef.lock();
         if (!workspace)
             continue;
@@ -473,7 +473,7 @@ void normalizeMonitorWorkspaceRenderState(PHLMONITOR monitor) {
     if (!monitor || !monitor->m_activeWorkspace)
         return;
 
-    for (const auto& workspaceRef : State::workspaceState()->workspaces()) {
+    for (const auto& workspaceRef : State::Workspace::state()->workspaces()) {
         const auto workspace = workspaceRef.lock();
         if (!workspace || workspace->m_monitor != monitor || workspace->type() == Workspace::eWorkspaceType::SPECIAL)
             continue;
@@ -628,8 +628,8 @@ PHLWORKSPACE activateWorkspaceForPreview(PHLMONITOR monitor, const PHLWORKSPACE&
         return previousWorkspace;
 
     monitor->m_activeWorkspace = workspace;
-    if (g_layoutManager)
-        g_layoutManager->recalculateMonitor(monitor);
+    if (Layout::mgr())
+        Layout::mgr()->recalculateMonitor(monitor);
     recalculateWorkspaceLayout(workspace);
 
     return previousWorkspace;
@@ -640,8 +640,8 @@ void restoreActiveWorkspaceAfterPreview(PHLMONITOR monitor, const PHLWORKSPACE& 
         return;
 
     monitor->m_activeWorkspace = workspace;
-    if (g_layoutManager)
-        g_layoutManager->recalculateMonitor(monitor);
+    if (Layout::mgr())
+        Layout::mgr()->recalculateMonitor(monitor);
     recalculateWorkspaceLayout(workspace);
 }
 
@@ -736,7 +736,7 @@ IOverviewSession* pointerOverview() {
         if (session && session->ownsPointerInput())
             return session.get();
     }
-    return overviewForGlobalPoint(g_pInputManager->getMouseCoordsInternal());
+    return overviewForGlobalPoint(Input::mgr()->getMouseCoordsInternal());
 }
 
 bool COverview::ownsPointerInput() const {
@@ -776,7 +776,7 @@ IOverviewSession* activeOverview() {
     if (auto* const FOCUSED = FOCUS ? overviewForMonitor(FOCUS->monitor()) : nullptr)
         return FOCUSED;
 
-    if (auto* const HOVERED = overviewForMonitor(State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run()))
+    if (auto* const HOVERED = overviewForMonitor(State::monitorState()->query().vec(Input::mgr()->getMouseCoordsInternal()).run()))
         return HOVERED;
 
     const auto FIRST = std::find_if(g_overviews.begin(), g_overviews.end(), [](const auto& entry) { return static_cast<bool>(entry); });
@@ -895,7 +895,7 @@ void resetOverviewDrag(Hyprexpo::EOverviewDragEventType type, uint64_t monitorKe
     g_overviewDrag.pressGlobal = {};
     g_overviewDrag.pointerGlobal = {};
     g_overviewDrag.grabOffset  = {};
-    Pointer::Cursor::overrideController->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    Pointer::Cursor::overrideController()->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
 
     for (const auto key : transition.cleanupMonitorKeys) {
         auto* const OV = overviewForMonitorKey(key);
@@ -903,7 +903,7 @@ void resetOverviewDrag(Hyprexpo::EOverviewDragEventType type, uint64_t monitorKe
             continue;
         OV->damage();
         if (const auto MON = OV->monitor())
-            g_pHyprRenderer->damageMonitor(MON);
+            Render::renderer()->damageMonitor(MON);
     }
 }
 
@@ -962,7 +962,7 @@ void removeOverview(WP<Hyprutils::Animation::CBaseAnimatedVariable> thisptr) {
 
     // Force one normal compositor frame after the overview pass is removed.
     // Idle/empty workspaces may not produce their own damage immediately.
-    g_pHyprRenderer->damageMonitor(MON);
+    Render::renderer()->damageMonitor(MON);
     MON->scheduleFrame();
 }
 
@@ -975,11 +975,11 @@ static void ensureOverviewCursorVisible(bool forceOverviewShape = false, bool re
     if (!shouldShowCursorDuringOverview())
         return;
 
-    g_pHyprRenderer->setCursorHidden(false);
+    Render::renderer()->setCursorHidden(false);
     if (forceOverviewShape)
-        Pointer::Cursor::overrideController->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+        Pointer::Cursor::overrideController()->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     if (refreshPosition)
-        g_pInputManager->simulateMouseMovement();
+        Input::mgr()->simulateMouseMovement();
 }
 
 WORKSPACEID workspaceIDForMonitor(const PHLMONITOR& monitor, const std::string& selector) {
@@ -990,7 +990,7 @@ WORKSPACEID nextEmptyWorkspaceIDForMonitor(const PHLMONITOR& monitor) {
     if (!monitor)
         return WORKSPACE_INVALID;
 
-    const auto workspaces = State::workspaceState()->workspacesCopy();
+    const auto workspaces = State::Workspace::state()->workspacesCopy();
     // Unlike emptynm, r+ excludes existing foreign-owned workspaces as well as
     // foreign bindings. At most workspaces.size() candidates can be occupied.
     for (size_t step = 1; step <= workspaces.size() + 1; ++step) {
@@ -1017,7 +1017,7 @@ static std::pair<bool, int> getWorkspaceMethodForMonitor(PHLMONITOR monitor) {
 
     int methodStartID = activeWorkspaceID(monitor);
     if (!parsed.valid) {
-        Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid workspace_method for monitor {}: {} ({})", monitorName, configStr, parsed.error);
+        Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid workspace_method for monitor {}: {} ({})", monitorName, configStr, parsed.error);
         return {true, methodStartID};
     }
 
@@ -1085,9 +1085,9 @@ COverview::~COverview() {
         redrawSettleTimer->cancel();
         redrawSettleTimer.reset();
     }
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     images.clear(); // otherwise we get a vram leak
-    Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    Pointer::Cursor::overrideController()->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     ensureOverviewCursorVisible(false, true);
     if (const auto MON = pMonitor.lock()) {
         normalizeMonitorWorkspaceRenderState(MON);
@@ -1146,7 +1146,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
     const bool anchorSelector = !dynamicGrid && !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
     if (anchorSelector) {
         PHLWORKSPACE PWORKSPACESTART;
-        for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(workspace, methodStartID)) {
                 PWORKSPACESTART = workspace;
                 break;
@@ -1170,7 +1170,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         std::optional<int64_t> lowestExistingID;
         std::optional<int64_t> highestExistingID;
         if (!skipEmpty) {
-            for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+            for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
                 if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != PMONITOR)
                     continue;
 
@@ -1282,7 +1282,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         const auto MON = pMonitor.lock();
         const int64_t currentWorkspaceID = startedOn ? workspaceID(startedOn) : activeWorkspaceID(MON);
 
-        for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
             if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != MON || !Hyprexpo::includeInDynamicGrid(workspaceID(workspace), workspace->getWindowCount(), skipEmpty))
                 continue;
 
@@ -1299,11 +1299,11 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
             visibleWorkspaceIDs = *expandedWorkspaceIDs;
         else {
             visibleWorkspaceIDs = *Hyprexpo::expandDynamicWorkspaceIDs(visibleWorkspaceIDs, false, HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] fill_gaps range exceeds {} tiles; using sparse workspace IDs", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] fill_gaps range exceeds {} tiles; using sparse workspace IDs", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
         }
 
         if (visibleWorkspaceIDs.size() > HyprexpoConfig::DYNAMIC_GRID_MAX_TILES) {
-            Log::logger->log(Log::WARN, Log::logFnName(), "[hyprexpo] dynamic grid limited to {} of {} workspaces", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES,
+            Log::logger()->log(Log::WARN, Log::logFnName(), "[hyprexpo] dynamic grid limited to {} of {} workspaces", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES,
                              visibleWorkspaceIDs.size());
             visibleWorkspaceIDs = Hyprexpo::clampDynamicWorkspaceIDs(std::move(visibleWorkspaceIDs), currentWorkspaceID, HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
         }
@@ -1323,7 +1323,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
             images[i].workspaceID = visibleWorkspaceIDs[i];
     }
 
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
 
     const auto tileSize = Hyprexpo::aspectCorrectTileSize(pMonitor->m_size.x, pMonitor->m_size.y, gridShape.cols, gridShape.rows, 0.0);
     CBox       monbox{0, 0, tileSize.w * 2, tileSize.h * 2};
@@ -1341,7 +1341,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         COverview::SWorkspaceImage& image = images[i];
 
         PHLWORKSPACE PWORKSPACE;
-        for (const auto& w : State::workspaceState()->workspacesCopy()) {
+        for (const auto& w : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(w, image.workspaceID)) {
                 PWORKSPACE = w;
                 break;
@@ -1389,7 +1389,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     ensureOverviewCursorVisible(true, true);
 
-    lastMousePosLocal = g_pInputManager->getMouseCoordsInternal() - pMonitor->m_position;
+    lastMousePosLocal = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
     updateHoveredFromMouse();
     kbFocusID = openedID;
 
@@ -1397,7 +1397,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         if (closing)
             return;
 
-        const Vector2D GLOBAL = g_pInputManager->getMouseCoordsInternal();
+        const Vector2D GLOBAL = Input::mgr()->getMouseCoordsInternal();
         for (const auto& session : g_overviews) {
             auto* const OV = dynamic_cast<COverview*>(session.get());
             if (!OV)
@@ -1425,7 +1425,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         if (!dynamic_cast<COverview*>(pointerOverview()))
             return;
 
-        const Vector2D GLOBAL = g_pInputManager->getMouseCoordsInternal();
+        const Vector2D GLOBAL = Input::mgr()->getMouseCoordsInternal();
         auto* const    TARGET = gridOverviewForGlobalPoint(GLOBAL);
         auto* const    SOURCE = gridOverviewForMonitorKey(g_overviewDrag.state.sourceMonitorKey);
         if (!TARGET && !SOURCE)

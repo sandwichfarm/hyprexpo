@@ -34,7 +34,7 @@ SP<Render::ITexture> loadTexture(const std::filesystem::path& path, int sizePx) 
     Hyprgraphics::CImage image(path.string(), Vector2D{(double)sizePx, (double)sizePx});
     if (!image.success() || !image.cairoSurface() || !image.cairoSurface()->cairo())
         return nullptr;
-    return g_pHyprRenderer->createTexture(image.cairoSurface()->cairo());
+    return Render::renderer()->createTexture(image.cairoSurface()->cairo());
 }
 }
 

@@ -7,7 +7,7 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -176,7 +176,7 @@ PHLWORKSPACE resolveWorkspace(const std::string& selector) {
     const auto parsed = std::from_chars(value.data(), value.data() + value.size(), workspaceID);
     if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size())
         return {};
-    for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+    for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
         if (workspaceHasID(workspace, workspaceID))
             return workspace;
     }

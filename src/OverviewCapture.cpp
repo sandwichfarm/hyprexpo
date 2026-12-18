@@ -154,7 +154,7 @@ int scrollingThumbnailBudgetMultiplier() {
         std::scoped_lock lock{g_budgetLogMutex};
         const auto generation = g_budgetGeneration.load(std::memory_order_relaxed);
         if (g_lastLoggedBudgetGeneration != generation) {
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] scrolling_thumbnail_budget {} is outside {}..{}; clamping to {}", raw, HyprexpoConfig::SCROLLING_THUMBNAIL_BUDGET_MIN,
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] scrolling_thumbnail_budget {} is outside {}..{}; clamping to {}", raw, HyprexpoConfig::SCROLLING_THUMBNAIL_BUDGET_MIN,
                              HyprexpoConfig::SCROLLING_THUMBNAIL_BUDGET_MAX, clamped);
             g_lastLoggedBudgetGeneration = generation;
         }
@@ -189,9 +189,9 @@ bool captureWorkspacePreview(const SWorkspaceCaptureRequest& original, SP<Render
         return false;
 
     try {
-        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+        Render::GL::gl()->makeEGLCurrent();
         CMonitorStateGuard monitorState{request.monitor, request.startedOn};
-        CRendererStateGuard rendererState{g_pHyprRenderer.get()};
+        CRendererStateGuard rendererState{Render::renderer().get()};
         CBox captureBox = request.box;
 
         if (isTransformRotated(monitorState.transform())) {
@@ -200,7 +200,7 @@ bool captureWorkspacePreview(const SWorkspaceCaptureRequest& original, SP<Render
         }
 
         if (!framebuffer)
-            framebuffer = g_pHyprRenderer->createFB("hyprexpo workspace preview");
+            framebuffer = Render::renderer()->createFB("hyprexpo workspace preview");
         if (!preparePreviewFramebuffer(framebuffer, request.monitor, captureBox.w, captureBox.h))
             return false;
 
@@ -209,10 +209,10 @@ bool captureWorkspacePreview(const SWorkspaceCaptureRequest& original, SP<Render
         request.startedOn->setVisible(false);
 
         CRegion fakeDamage{0, 0, INT16_MAX, INT16_MAX};
-        if (!g_pHyprRenderer->beginRender(request.monitor, fakeDamage, Render::RENDER_MODE_FULL_FAKE, nullptr, framebuffer))
+        if (!Render::renderer()->beginRender(request.monitor, fakeDamage, Render::RENDER_MODE_FULL_FAKE, nullptr, framebuffer))
             return false;
         rendererState.begun();
-        g_pHyprRenderer->context().m_blockSurfaceFeedback = g_pHyprRenderer->context().m_blockSurfaceFeedback || request.blockSurfaceFeedback;
+        Render::renderer()->context().m_blockSurfaceFeedback = Render::renderer()->context().m_blockSurfaceFeedback || request.blockSurfaceFeedback;
         clearWithColor(CHyprColor{0, 0, 0, 1.0});
 
         if (request.workspace) {
@@ -250,7 +250,7 @@ bool captureWorkspacePreview(const SWorkspaceCaptureRequest& original, SP<Render
 
             {
                 CPinnedWindowPreviewGuard pinnedWindowPreviewGuard{request.showPinnedWindows};
-                g_pHyprRenderer->renderWorkspace(g_pHyprRenderer->context(), request.monitor, request.workspace, Time::steadyNow(), captureBox);
+                Render::renderer()->renderWorkspace(Render::renderer()->context(), request.monitor, request.workspace, Time::steadyNow(), captureBox);
             }
 
             restoreWorkspaceWindowGoalState(windowState);
@@ -262,10 +262,10 @@ bool captureWorkspacePreview(const SWorkspaceCaptureRequest& original, SP<Render
                 request.monitor->m_activeSpecialWorkspace.reset();
         } else {
             CPinnedWindowPreviewGuard pinnedWindowPreviewGuard{request.showPinnedWindows};
-            g_pHyprRenderer->renderWorkspace(g_pHyprRenderer->context(), request.monitor, request.workspace, Time::steadyNow(), captureBox);
+            Render::renderer()->renderWorkspace(Render::renderer()->context(), request.monitor, request.workspace, Time::steadyNow(), captureBox);
         }
 
-        g_pHyprRenderer->context().m_data.blockScreenShader = true;
+        Render::renderer()->context().m_data.blockScreenShader = true;
         rendererState.finish();
         rendererState.restore();
         if (!rendererState.restored())
@@ -309,25 +309,25 @@ SWindowCaptureResult captureWindowPreview(const WP<Layout::ITarget>& targetRef, 
             return result;
         }
 
-        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
-        const auto framebuffer = g_pHyprRenderer->createFB("hyprexpo scrolling target preview");
+        Render::GL::gl()->makeEGLCurrent();
+        const auto framebuffer = Render::renderer()->createFB("hyprexpo scrolling target preview");
         if (!preparePreviewFramebuffer(framebuffer, monitor, width, height)) {
             result.error = "target framebuffer allocation failed";
             return result;
         }
 
         CRegion fakeDamage{0, 0, width, height};
-        CRendererStateGuard rendererState{g_pHyprRenderer.get()};
-        if (!g_pHyprRenderer->beginFullFakeRender(monitor, fakeDamage, framebuffer)) {
+        CRendererStateGuard rendererState{Render::renderer().get()};
+        if (!Render::renderer()->beginFullFakeRender(monitor, fakeDamage, framebuffer)) {
             result.error = "beginFullFakeRender failed";
             return result;
         }
         rendererState.begun();
-        g_pHyprRenderer->context().m_blockSurfaceFeedback = true;
-        g_pHyprRenderer->context().m_renderingSnapshot = true;
+        Render::renderer()->context().m_blockSurfaceFeedback = true;
+        Render::renderer()->context().m_renderingSnapshot = true;
         glClearColor(0.F, 0.F, 0.F, 0.F);
         glClear(GL_COLOR_BUFFER_BIT);
-        g_pHyprRenderer->startRenderPass(g_pHyprRenderer->context());
+        Render::renderer()->startRenderPass(Render::renderer()->context());
 
         target = targetRef.lock();
         window = windowRef.lock();
@@ -336,8 +336,8 @@ SWindowCaptureResult captureWindowPreview(const WP<Layout::ITarget>& targetRef, 
             return result;
         }
 
-        g_pHyprRenderer->renderWindow(g_pHyprRenderer->context(), window, monitor, window->presentation().renderPresentation(), Time::steadyNow(), false, Render::RENDER_PASS_ALL, true, true);
-        g_pHyprRenderer->context().m_data.blockScreenShader = true;
+        Render::renderer()->renderWindow(Render::renderer()->context(), window, monitor, window->presentation().renderPresentation(), Time::steadyNow(), false, Render::RENDER_PASS_ALL, true, true);
+        Render::renderer()->context().m_data.blockScreenShader = true;
         rendererState.finish();
         rendererState.restore();
         if (!rendererState.restored()) {

@@ -8,10 +8,10 @@
 #include <hyprland/src/desktop/state/GlobalWindowController.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/input/InputManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/keybinds/Manager.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
 #include <hyprland/src/config/shared/workspace/WorkspaceRuleManager.hpp>
 #include <algorithm>
@@ -153,7 +153,7 @@ PHLWORKSPACE COverview::workspaceForTile(int id) const {
     if (images[id].pWorkspace)
         return images[id].pWorkspace;
 
-    for (const auto& w : State::workspaceState()->workspacesCopy()) {
+    for (const auto& w : State::Workspace::state()->workspacesCopy()) {
         if (workspaceHasID(w, images[id].workspaceID))
             return w;
     }
@@ -196,7 +196,7 @@ void COverview::beginWindowDrag() {
         tiles.insert(tiles.end(), overviewTiles.begin(), overviewTiles.end());
     }
 
-    const Vector2D GLOBAL = g_pInputManager->getMouseCoordsInternal();
+    const Vector2D GLOBAL = Input::mgr()->getMouseCoordsInternal();
     const auto     HIT    = Hyprexpo::hitTestGlobalTile({GLOBAL.x, GLOBAL.y}, tiles);
     const auto     MON    = pMonitor.lock();
     if (!HIT || !MON || HIT->overviewKey != overviewMonitorKey(MON))
@@ -224,7 +224,7 @@ void COverview::beginWindowDrag() {
     g_overviewDrag.pressGlobal    = GLOBAL;
     g_overviewDrag.pointerGlobal  = GLOBAL;
     g_overviewDrag.grabOffset     = POINT - Vector2D{BOX.x, BOX.y};
-    Pointer::Cursor::overrideController->setOverride("grabbing", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    Pointer::Cursor::overrideController()->setOverride("grabbing", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     damage();
 }
 
@@ -233,7 +233,7 @@ void COverview::updateWindowDrag() {
     if (!MON || !g_overviewDrag.state.active || g_overviewDrag.state.sourceMonitorKey != overviewMonitorKey(MON))
         return;
 
-    const Vector2D GLOBAL = g_pInputManager->getMouseCoordsInternal();
+    const Vector2D GLOBAL = Input::mgr()->getMouseCoordsInternal();
     g_overviewDrag.pointerGlobal = GLOBAL;
     const auto dx = GLOBAL.x - g_overviewDrag.pressGlobal.x;
     const auto dy = GLOBAL.y - g_overviewDrag.pressGlobal.y;
@@ -284,7 +284,7 @@ PHLWORKSPACE COverview::ensureWorkspaceForTile(int id) {
         return image.pWorkspace;
 
     PHLWORKSPACE workspace;
-    for (const auto& w : State::workspaceState()->workspacesCopy()) {
+    for (const auto& w : State::Workspace::state()->workspacesCopy()) {
         if (workspaceHasID(w, image.workspaceID)) {
             workspace = w;
             break;
@@ -319,7 +319,7 @@ bool COverview::finishWindowDrag() {
         if (SOURCEOV && TARGETOV && !SOURCEOV->crossMonitor && !TARGETOV->crossMonitor && TARGETMON && SOURCEOV->isTileValid(SOURCE) && TARGETOV->isTileValid(TARGET)) {
             PHLWORKSPACE SOURCEWS = SOURCEOV->images[SOURCE].pWorkspace;
             if (!SOURCEWS) {
-                for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+                for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
                     if (workspaceHasID(workspace, SOURCEOV->images[SOURCE].workspaceID)) {
                         SOURCEWS = workspace;
                         break;
@@ -329,7 +329,7 @@ bool COverview::finishWindowDrag() {
 
             const auto TARGETWS = TARGETOV->ensureWorkspaceForTile(TARGET);
             if (TARGETWS && TARGETWS->m_monitor.lock() != TARGETMON)
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] rejected drag target workspace on the wrong monitor");
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] rejected drag target workspace on the wrong monitor");
             else if (windowVisibleOnWorkspace(g_overviewDrag.window, SOURCEWS) && TARGETWS && TARGETWS != SOURCEWS) {
                 const int64_t SOURCEWORKSPACEID = SOURCEOV->images[SOURCE].workspaceID;
                 const int64_t TARGETWORKSPACEID = TARGETOV->images[TARGET].workspaceID;
@@ -360,7 +360,7 @@ bool COverview::moveWindowBetweenVisibleIndices(size_t sourceIndex, size_t targe
         SOURCEWS = images[SOURCE].pWorkspace;
     }
     else {
-        for (const auto& w : State::workspaceState()->workspacesCopy()) {
+        for (const auto& w : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(w, images[SOURCE].workspaceID)) {
                 SOURCEWS = w;
                 break;
@@ -421,9 +421,9 @@ void COverview::redrawDraggedWorkspace(int64_t workspaceID) {
     if (OVERVIEWKEY == 0)
         return;
 
-    redrawSettleTimer = makeShared<CEventLoopTimer>(
+    redrawSettleTimer = makeShared<EventLoop::CEventLoopTimer>(
         75ms,
-        [OVERVIEWKEY, GENERATION](SP<CEventLoopTimer> self, void*) {
+        [OVERVIEWKEY, GENERATION](SP<EventLoop::CEventLoopTimer> self, void*) {
             auto* const OVERVIEW = dynamic_cast<COverview*>(overviewForSession(OVERVIEWKEY, GENERATION));
             if (!OVERVIEW || OVERVIEW->redrawSettleTimer.get() != self.get()) {
                 self->cancel();
@@ -450,7 +450,7 @@ void COverview::redrawDraggedWorkspace(int64_t workspaceID) {
             self->updateTimeout(100ms);
         },
         nullptr);
-    g_pEventLoopManager->addTimer(redrawSettleTimer);
+    EventLoop::mgr()->addTimer(redrawSettleTimer);
 }
 
 void COverview::queueRedrawID(int id) {

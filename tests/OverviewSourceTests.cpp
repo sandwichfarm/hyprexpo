@@ -113,7 +113,7 @@ int main() {
 
     const auto lockPos     = function.find("const auto MON = OV->monitor();");
     const auto resetPos    = function.find("destroyOverview(OV);");
-    const auto damagePos   = function.find("g_pHyprRenderer->damageMonitor(MON);");
+    const auto damagePos   = function.find("Render::renderer()->damageMonitor(MON);");
     const auto schedulePos = function.find("MON->scheduleFrame();");
 
     expect(lockPos != std::string::npos, "removeOverview captures monitor before teardown");
@@ -362,7 +362,7 @@ int main() {
 
     const auto overviewDestructor = extractFunction(source, "COverview::~COverview() {");
     const auto cancelTimerPos     = overviewDestructor.find("redrawSettleTimer->cancel();");
-    const auto restoreCursorPos   = overviewDestructor.find("Pointer::Cursor::overrideController->unsetOverride");
+    const auto restoreCursorPos   = overviewDestructor.find("Pointer::Cursor::overrideController()->unsetOverride");
     expect(cancelTimerPos != std::string::npos && restoreCursorPos != std::string::npos && cancelTimerPos < restoreCursorPos,
            "overview teardown cancels and detaches settle timers before cursor restoration can re-enter callbacks");
 
@@ -423,7 +423,7 @@ int main() {
            "dynamic workspace enumeration has no unbounded min-to-max fill loop");
 
     const auto boundsGatePos = overviewConstructor.find("if (!skipEmpty)", overviewConstructor.find("auto [methodCenter, methodStartID]"));
-    const auto boundsScanPos = overviewConstructor.find("State::workspaceState()->workspacesCopy()", boundsGatePos);
+    const auto boundsScanPos = overviewConstructor.find("State::Workspace::state()->workspacesCopy()", boundsGatePos);
     expect(boundsGatePos != std::string::npos && boundsScanPos != std::string::npos && boundsGatePos < boundsScanPos,
            "regular workspace bounds are collected only for consecutive traversal");
     expect(boundsScanPos != std::string::npos && overviewConstructor.find("!workspace", boundsScanPos) != std::string::npos,
@@ -480,7 +480,7 @@ int main() {
     expectOrder(closeOverview, "std::ranges::find(State::monitorState()->monitors(), TARGET)", "TARGET->setSpecialWorkspace(0);", "foreign selection hides a live target monitor's special workspace");
     expectOrder(closeOverview, "TARGET->setSpecialWorkspace(0);", "Config::Actions::changeWorkspace(SELECTED)", "foreign selection hides the target special workspace before switching");
     expectContains(closeOverview, "overviewForSession(key, generation)", "deferred selection cannot destroy a replacement session");
-    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater(");
+    const auto deferredSelection = extractFunction(closeOverview, "EventLoop::mgr()->doLater(");
     expectOrder(deferredSelection, "destroyAllOverviews();", "SELECTED->m_monitor.lock()", "deferred selection resolves current ownership after teardown");
     expectContains(deferredSelection, "if (!TARGET ||", "deferred selection rejects a missing owner");
     expectAbsent(deferredSelection, "SELECTED, TARGET", "deferred selection never captures a stale owner");
@@ -818,7 +818,7 @@ int main() {
     expectContains(scrollingSource, "EMutationOutcome::Committed", "committed mutation refreshes the scrolling session");
     expectContains(scrollingSource, "EMutationOutcome::RolledBack", "rolled-back mutation refreshes the scrolling session");
     expectContains(scrollingSource, "EMutationOutcome::RollbackFailed", "fatal rollback failure safe-closes the scrolling session");
-    expectContains(scrollingSource, "Log::logger->log(Log::ERR", "fatal mutation emits a high-severity diagnostic");
+    expectContains(scrollingSource, "Log::logger()->log(Log::ERR", "fatal mutation emits a high-severity diagnostic");
     const auto applyEffects = extractFunction(scrollingSource, "void CScrollingOverview::applyInputEffects(");
     expectOrder(applyEffects, "m_pendingDropIntent.reset()", "moveScrollingTarget(", "release consumes the retained transaction intent before native mutation");
     expectLastOrder(applyEffects, "moveScrollingTarget(", "refreshAfterMutation();", "commit/rollback refresh happens after the exact-once transaction result");
@@ -912,13 +912,13 @@ int main() {
                 "commit listeners disconnect before preview resources are destroyed");
     const auto redrawID = extractFunction(renderSource, "void COverview::redrawID(");
     expectContains(redrawID, "captureWorkspacePreview(", "grid redraw uses the shared workspace helper");
-    expectAbsent(source, "g_pHyprRenderer->renderWorkspace(", "grid construction no longer duplicates workspace snapshot rendering");
-    expectAbsent(renderSource, "g_pHyprRenderer->renderWorkspace(", "grid redraw no longer duplicates workspace snapshot rendering");
+    expectAbsent(source, "Render::renderer()->renderWorkspace(", "grid construction no longer duplicates workspace snapshot rendering");
+    expectAbsent(renderSource, "Render::renderer()->renderWorkspace(", "grid redraw no longer duplicates workspace snapshot rendering");
 
     const auto windowCapture = extractFunction(captureSource, "SWindowCaptureResult captureWindowPreview(");
     expect(!windowCapture.empty(), "tight scrolling-target capture implementation exists");
     expectOrder(windowCapture, "preparePreviewFramebuffer(", "beginFullFakeRender(", "window captures use the same HDR-safe framebuffer policy before rendering");
-    for (const auto& token : {"createFB(", "beginFullFakeRender(", "m_blockSurfaceFeedback = true", "m_renderingSnapshot = true", "startRenderPass(g_pHyprRenderer->context())", "renderWindow(",
+    for (const auto& token : {"createFB(", "beginFullFakeRender(", "m_blockSurfaceFeedback = true", "m_renderingSnapshot = true", "startRenderPass(Render::renderer()->context())", "renderWindow(",
                               "Render::RENDER_PASS_ALL, true, true", "blockScreenShader = true", "rendererState.finish()", "getTexture()", "result.completed"})
         expectContains(windowCapture, token, "tight target capture uses approved GPU operation " + std::string{token});
     expectOrder(windowCapture, "beginFullFakeRender(", "renderWindow(", "target capture begins fake rendering before the window draw");
@@ -1072,11 +1072,11 @@ int main() {
     const auto scrollingClose = extractFunction(scrollingSource, "void CScrollingOverview::close(");
     expectContains(scrollingClose, "scheduleScrollingOverviewRemoval(overviewMonitorKey(m_monitor.lock()), m_sessionGeneration)", "scrolling close defers owner destruction until transition completion");
     expectAbsent(scrollingClose, "g_pOverview.reset()", "scrolling close never destroys itself synchronously");
-    expectContains(scrollingSource, "g_pEventLoopManager->doLater", "animation completion leaves its callback before destroying session ownership");
+    expectContains(scrollingSource, "EventLoop::mgr()->doLater", "animation completion leaves its callback before destroying session ownership");
     expectContains(scrollingSource, "overviewForSession(monitorKey, generation)", "deferred close cannot remove a replacement overview session");
     expectContains(scrollingHeader, "m_closeAnimationTimer", "scrolling close retains a compositor timer for a visible first exit frame");
-    expectOrder(scrollingClose, "setValueAndWarp", "makeShared<CEventLoopTimer>", "scrolling close presents an initial transformed frame before advancing toward zero");
-    expectOrder(scrollingClose, "makeShared<CEventLoopTimer>", "*m_transitionProgress = 0.F", "scrolling close begins the remaining animation from the timer callback");
+    expectOrder(scrollingClose, "setValueAndWarp", "makeShared<EventLoop::CEventLoopTimer>", "scrolling close presents an initial transformed frame before advancing toward zero");
+    expectOrder(scrollingClose, "makeShared<EventLoop::CEventLoopTimer>", "*m_transitionProgress = 0.F", "scrolling close begins the remaining animation from the timer callback");
     expectContains(mainSource, "destroyAllOverviews();", "plugin exit destroys the session owner");
     expectOrder(mainSource, "destroyAllOverviews();", "removeAllOfType", "plugin exit destroys session-owned GPU state before pass removal");
 
@@ -1092,7 +1092,7 @@ int main() {
     expectContains(scrollingSource, "m_blockOverviewRendering = true", "mixed-layout capture forces the original grid render path");
     expectContains(scrollingSource, "m_blockDamageReporting   = true", "mixed-layout capture suppresses recursive damage feedback");
     expectContains(mainSource, "forEachOverview([](IOverviewSession& overview) { overview.onConfigReload(); })", "config reload invalidates the active session without a concrete downcast");
-    expectAbsent(scrollingSource, "g_pHyprRenderer->renderWorkspace(", "scrolling renderer does not duplicate grid/mixed workspace capture");
+    expectAbsent(scrollingSource, "Render::renderer()->renderWorkspace(", "scrolling renderer does not duplicate grid/mixed workspace capture");
 
     for (const auto& token : {"beginDragTarget", "moveWindowToWorkspace", ".moveTape(", ".setOffset(", ".addStrip(", ".removeStrip(", ".setColumnWidth(", ".setTargetSize(", ".recalculate("})
         expectAbsent(scrollingSource, token, "scrolling input emits intents without native mutation: " + std::string{token});
@@ -1111,7 +1111,7 @@ int main() {
 
     expectContains(scrollingSource, "transitionInput(", "real and injected scrolling input share the pure transition function");
     expectContains(scrollingSource, "info.cancelled = info.cancelled || effects.consume", "callbacks preserve cancellation while applying the pure consume effect");
-    expectContains(scrollingSource, "g_pInputManager->getMouseCoordsInternal()", "mouse signals normalize through current global logical coordinates");
+    expectContains(scrollingSource, "Input::mgr()->getMouseCoordsInternal()", "mouse signals normalize through current global logical coordinates");
     expectContains(scrollingSource, "touchToGlobalLogical(", "touch signals normalize through the touched monitor logical geometry");
     expectContains(scrollingSource, "relativeDirection", "mouse axis honors the Hyprland relative-direction payload");
     expectContains(scrollingSource, "applyInputEffects", "all runtime input effects use one application path");
@@ -1141,7 +1141,7 @@ int main() {
         expectContains(currentTopology, token, "held native drops revalidate scene structure via " + std::string{token});
     const auto inputSelection = extractFunction(scrollingEffects, "if (effects.selection)");
     expectOrder(inputSelection, "updateSelectionFromFocus();", "setClosing(true);", "input selection is latched before freezing scene refresh");
-    expectOrder(inputSelection, "setClosing(true);", "g_pEventLoopManager->doLater", "released input selection survives frames before deferred close");
+    expectOrder(inputSelection, "setClosing(true);", "EventLoop::mgr()->doLater", "released input selection survives frames before deferred close");
     const auto scrollingDestructor = extractFunction(scrollingSource, "CScrollingOverview::~CScrollingOverview(");
     expectOrder(scrollingRefresh, "resetInputState(EResetReason::Refresh)", "releaseAllCaptureState();", "scene refresh clears input ownership before replacing cache state");
     expectOrder(scrollingDestructor, "resetInputState(EResetReason::Teardown)", "releaseAllCaptureState();", "destruction clears listeners/input before capture ownership");

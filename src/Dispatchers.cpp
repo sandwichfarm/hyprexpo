@@ -18,12 +18,12 @@
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/keybinds/Resolver.hpp>
-#include <hyprland/src/managers/SeatManager.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
-#include <hyprland/src/managers/input/trackpad/GestureTypes.hpp>
-#include <hyprland/src/managers/input/trackpad/TrackpadGestures.hpp>
+#include <hyprland/src/seat/SeatManager.hpp>
+#include <hyprland/src/input/InputManager.hpp>
+#include <hyprland/src/input/trackpad/GestureTypes.hpp>
+#include <hyprland/src/input/trackpad/TrackpadGestures.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <lua.hpp>
 #include <xkbcommon/xkbcommon.h>
 #include <algorithm>
@@ -125,7 +125,7 @@ bool shouldCancelOverview(const IKeyboard::SKeyEvent& event) {
         return false;
 
     const auto KEYCODE  = event.keycode + 8;
-    const auto KEYBOARD = g_pSeatManager->m_keyboard.lock();
+    const auto KEYBOARD = Seat::mgr()->m_keyboard.lock();
 
     if (KEYBOARD && KEYBOARD->m_xkbState && matchesCancelKey(xkb_state_key_get_one_sym(KEYBOARD->m_xkbState, KEYCODE)))
         return true;
@@ -189,7 +189,7 @@ static SDispatchResult openOverviews(bool allMonitors) {
     if (allMonitors) {
         for (const auto& MONITOR : State::monitorState()->monitors())
             open(MONITOR);
-    } else if (const auto PMONITOR = State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run())
+    } else if (const auto PMONITOR = State::monitorState()->query().vec(Input::mgr()->getMouseCoordsInternal()).run())
         open(PMONITOR);
 
     renderingOverview = false;
@@ -252,7 +252,7 @@ static std::string workspaceArgForKeyEvent(const IKeyboard::SKeyEvent& event) {
         return "";
 
     const auto KEYCODE  = event.keycode + 8;
-    const auto KEYBOARD = g_pSeatManager->m_keyboard.lock();
+    const auto KEYBOARD = Seat::mgr()->m_keyboard.lock();
 
     if (KEYBOARD && KEYBOARD->m_xkbState) {
         const auto arg = workspaceArgForKeysym(xkb_state_key_get_one_sym(KEYBOARD->m_xkbState, KEYCODE));
@@ -481,7 +481,7 @@ static SDispatchResult onExpoDispatcher(std::string arg) {
         return changeToSingleDigitWorkspace(arg);
 
     if (arg == "select") {
-        if (auto* const OV = overviewForGlobalPoint(g_pInputManager->getMouseCoordsInternal())) {
+        if (auto* const OV = overviewForGlobalPoint(Input::mgr()->getMouseCoordsInternal())) {
             if (OV->selectHoveredWorkspace())
                 closeOverviewsSelecting(OV);
         }
@@ -489,7 +489,7 @@ static SDispatchResult onExpoDispatcher(std::string arg) {
     }
 
     if (arg == "bring") {
-        if (auto* const OV = overviewForGlobalPoint(g_pInputManager->getMouseCoordsInternal())) {
+        if (auto* const OV = overviewForGlobalPoint(Input::mgr()->getMouseCoordsInternal())) {
             if (!OV->selectHoveredWorkspace())
                 return {.success = false, .error = "no workspace under pointer"};
             const auto DESTINATION = OV->monitor();
@@ -536,7 +536,7 @@ static SDispatchResult registerExpoGesture(int fingerCount, const std::string& d
     if (fingerCount <= 1 || fingerCount >= 10)
         return {.success = false, .error = std::format("invalid fingers '{}', expected 2-9", fingerCount)};
 
-    const auto direction = g_pTrackpadGestures->dirForString(directionName);
+    const auto direction = Input::Trackpad::gestures()->dirForString(directionName);
     if (direction == TRACKPAD_GESTURE_DIR_NONE)
         return {.success = false, .error = std::format("invalid direction '{}'", directionName)};
 
@@ -548,11 +548,11 @@ static SDispatchResult registerExpoGesture(int fingerCount, const std::string& d
 
     std::expected<void, std::string> result;
     if (action == "expo")
-        result = g_pTrackpadGestures->addGesture(makeUnique<CExpoGesture>(EExpoGestureAction::Expo), fingerCount, direction, modMask, deltaScale, disableInhibit);
+        result = Input::Trackpad::gestures()->addGesture(makeUnique<CExpoGesture>(EExpoGestureAction::Expo), fingerCount, direction, modMask, deltaScale, disableInhibit);
     else if (action == "cancel")
-        result = g_pTrackpadGestures->addGesture(makeUnique<CExpoGesture>(EExpoGestureAction::Cancel), fingerCount, direction, modMask, deltaScale, disableInhibit);
+        result = Input::Trackpad::gestures()->addGesture(makeUnique<CExpoGesture>(EExpoGestureAction::Cancel), fingerCount, direction, modMask, deltaScale, disableInhibit);
     else if (action == "unset")
-        result = g_pTrackpadGestures->removeGesture(fingerCount, direction, modMask, deltaScale, disableInhibit);
+        result = Input::Trackpad::gestures()->removeGesture(fingerCount, direction, modMask, deltaScale, disableInhibit);
     else
         return {.success = false, .error = std::format("invalid action '{}', expected expo|cancel|unset", action)};
 
@@ -567,7 +567,7 @@ void disableExpoGestureRegistration() {
 }
 
 static void reportGestureConfigError(const std::string& error) {
-    Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] {}", error);
+    Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] {}", error);
     HyprlandAPI::addNotification(PHANDLE, "[hyprexpo] " + error, CHyprColor{1.0, 0.2, 0.2, 1.0}, 5000);
 }
 
@@ -581,7 +581,7 @@ void syncExpoGestureFromConfig() {
     const auto DECISION = Hyprexpo::evaluateGestureSync({
         .fingers        = FINGERS,
         .direction      = DIR,
-        .directionValid = g_pTrackpadGestures && g_pTrackpadGestures->dirForString(DIR) != TRACKPAD_GESTURE_DIR_NONE,
+        .directionValid = Input::Trackpad::gestures() && Input::Trackpad::gestures()->dirForString(DIR) != TRACKPAD_GESTURE_DIR_NONE,
     });
 
     if (!DECISION.error.empty()) {
@@ -702,7 +702,7 @@ static SDispatchResult onScrollingDebugDispatcher(std::string arg) {
     if (!emission.validRequest)
         return {.success = false, .error = emission.error};
 
-    Log::logger->log(Log::INFO, Log::logFnName(), "HYPREXPO_SCROLLING_DIAGNOSTIC {}", emission.json);
+    Log::logger()->log(Log::INFO, Log::logFnName(), "HYPREXPO_SCROLLING_DIAGNOSTIC {}", emission.json);
     if (!emission.success)
         return {.success = false, .error = emission.error};
     return {};
@@ -720,7 +720,7 @@ static SDispatchResult onScrollingInputTestDispatcher(std::string arg) {
     const auto emission = OV->injectScrollingInput(arg);
     if (!emission)
         return {.success = false, .error = emission.error()};
-    Log::logger->log(Log::INFO, Log::logFnName(), "HYPREXPO_SCROLLING_INPUT {}", *emission);
+    Log::logger()->log(Log::INFO, Log::logFnName(), "HYPREXPO_SCROLLING_INPUT {}", *emission);
     return {};
 }
 
@@ -737,7 +737,7 @@ static SDispatchResult onScrollingMutationTestDispatcher(std::string arg) {
     if (!result)
         return {.success = false, .error = result.error()};
     const auto diagnostic = Hyprexpo::Scrolling::mutationDiagnosticJson(*result);
-    Log::logger->log(result->outcome == Hyprexpo::Scrolling::EMutationOutcome::RollbackFailed ? Log::ERR : Log::INFO, Log::logFnName(),
+    Log::logger()->log(result->outcome == Hyprexpo::Scrolling::EMutationOutcome::RollbackFailed ? Log::ERR : Log::INFO, Log::logFnName(),
                      "HYPREXPO_SCROLLING_MUTATION {}", diagnostic);
     if (result->outcome == Hyprexpo::Scrolling::EMutationOutcome::RollbackFailed || result->outcome == Hyprexpo::Scrolling::EMutationOutcome::Rejected)
         return {.success = false, .error = result->error};

@@ -17,9 +17,9 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
 #undef private
 #undef protected
 #include <algorithm>
@@ -39,7 +39,7 @@ void COverview::redrawID(int id, bool forcelowres) {
 
     blockOverviewRendering = true;
 
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     settleWorkspaceMoveAnimations();
 
     if (images.empty()) {
@@ -64,7 +64,7 @@ void COverview::redrawID(int id, bool forcelowres) {
         PWORKSPACE = image.pWorkspace;
     }
     else {
-        for (const auto& w : State::workspaceState()->workspacesCopy()) {
+        for (const auto& w : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(w, image.workspaceID)) {
                 PWORKSPACE = w;
                 break;
@@ -104,7 +104,7 @@ void COverview::damage() {
         return;
 
     blockDamageReporting = true;
-    g_pHyprRenderer->damageMonitor(MON);
+    Render::renderer()->damageMonitor(MON);
     blockDamageReporting = false;
 }
 
@@ -124,7 +124,7 @@ void COverview::onDamageReported() {
     damage();
 
     blockDamageReporting = true;
-    g_pHyprRenderer->damageBox(texbox);
+    Render::renderer()->damageBox(texbox);
     blockDamageReporting = false;
     MON->scheduleFrame();
 }
@@ -139,7 +139,7 @@ void COverview::onSourceMonitorDamage(const PHLMONITOR& source) {
     for (size_t i = 0; i < images.size(); ++i) {
         auto& image = images[i];
         if (!image.pWorkspace) {
-            for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+            for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
                 if (workspaceHasID(workspace, image.workspaceID)) {
                     image.pWorkspace = workspace;
                     break;
@@ -198,7 +198,7 @@ void COverview::close(bool switchToSelection) {
         const auto key = overviewMonitorKey(MON);
         const auto generation = m_sessionGeneration;
         // Leave the input/animation stack before destroying sessions or changing focus.
-        g_pEventLoopManager->doLater([key, generation, SELECTED] {
+        EventLoop::mgr()->doLater([key, generation, SELECTED] {
             if (!overviewForSession(key, generation))
                 return;
             destroyAllOverviews();
@@ -208,14 +208,14 @@ void COverview::close(bool switchToSelection) {
             TARGET->setSpecialWorkspace(0);
             const auto CHANGE = Config::Actions::changeWorkspace(SELECTED);
             if (!CHANGE) {
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to select foreign workspace: {}", CHANGE.error().message);
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to select foreign workspace: {}", CHANGE.error().message);
                 return;
             }
             const auto MOVE = Config::Actions::moveCursor(TARGET->m_position + TARGET->m_size / 2.0);
             if (!MOVE)
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to move cursor: {}", MOVE.error().message);
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to move cursor: {}", MOVE.error().message);
             for (const auto& monitor : State::monitorState()->monitors()) {
-                g_pHyprRenderer->damageMonitor(monitor);
+                Render::renderer()->damageMonitor(monitor);
                 monitor->scheduleFrame();
             }
         });
@@ -251,7 +251,7 @@ void COverview::close(bool switchToSelection) {
             NEWIDWS = ensureWorkspaceForTile(SAFEID);
 
         if (!NEWIDWS) {
-            for (const auto& w : State::workspaceState()->workspacesCopy()) {
+            for (const auto& w : State::Workspace::state()->workspacesCopy()) {
                 if (workspaceHasID(w, NEWID)) {
                     NEWIDWS = w;
                     break;
@@ -266,7 +266,7 @@ void COverview::close(bool switchToSelection) {
 
         const auto CHANGE = Config::Actions::changeWorkspace(NEWIDWS);
         if (!CHANGE)
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to change workspace: {}", CHANGE.error().message);
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to change workspace: {}", CHANGE.error().message);
 
         if (CHANGE && OLDWS != MON->m_activeWorkspace) {
             Animation::Workspace::startAnimation(MON->m_activeWorkspace, Animation::Workspace::ANIMATION_TYPE_IN, true, true);
@@ -313,7 +313,7 @@ void COverview::onWorkspaceChange() {
 }
 
 void COverview::render(Render::CRenderContext& ctx) {
-    g_pHyprRenderer->addPassElement(ctx, makeUnique<COverviewPassElement>(pMonitor.lock(), m_sessionGeneration));
+    Render::renderer()->addPassElement(ctx, makeUnique<COverviewPassElement>(pMonitor.lock(), m_sessionGeneration));
 }
 
 bool COverview::shouldRenderOverviewForMonitor(const PHLMONITOR& monitor) const {
@@ -351,8 +351,8 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
     if (!m_background.render(ctx, MON) && wallpaperBg && MON->m_background) {
         CRegion backgroundDamage{0, 0, INT16_MAX, INT16_MAX};
         CBox    backgroundBox{{0, 0}, MON->m_transformedSize};
-        Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, MON->m_background, backgroundBox, {.damage = &backgroundDamage, .a = 1.0f});
-        Render::GL::g_pHyprOpenGL->renderRect(ctx, backgroundBox, CHyprColor{0x00000066}, {});
+        Render::GL::gl()->renderTextureInternal(ctx, MON->m_background, backgroundBox, {.damage = &backgroundDamage, .a = 1.0f});
+        Render::GL::gl()->renderRect(ctx, backgroundBox, CHyprColor{0x00000066}, {});
     }
 
     auto* const* PTILEROUND  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding")->getDataStaticPtr();
@@ -404,7 +404,7 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
 
             CRegion damage{0, 0, INT16_MAX, INT16_MAX};
             if (const auto texture = images[id].fb ? images[id].fb->getTexture() : nullptr; texture)
-                Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, texture, texbox, {.damage = &damage, .a = alpha, .round = tileRound, .roundingPower = ROUND_PWR});
+                Render::GL::gl()->renderTextureInternal(ctx, texture, texbox, {.damage = &damage, .a = alpha, .round = tileRound, .roundingPower = ROUND_PWR});
 
             renderWindowIcons(ctx, id, texbox, alpha);
         }
@@ -472,7 +472,7 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
         if (image.pWorkspace && !image.pWorkspace->displayName().empty())
             return image.pWorkspace->displayName();
 
-        for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
             if (!workspace || !workspaceHasID(workspace, image.workspaceID))
                 continue;
 
@@ -539,15 +539,15 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
                 bg.round();
                 lb.round();
             }
-            Render::GL::g_pHyprOpenGL->renderRect(ctx, bg, CHyprColor{(uint64_t)**PLBGCOL}, {.round = roundPx});
-            Render::GL::g_pHyprOpenGL->renderTexture(ctx, tex, lb, {.a = 1.0});
+            Render::GL::gl()->renderRect(ctx, bg, CHyprColor{(uint64_t)**PLBGCOL}, {.round = roundPx});
+            Render::GL::gl()->renderTexture(ctx, tex, lb, {.a = 1.0});
         };
 
         auto drawNoBG = [&]() {
             CBox lb = placeBox(tile, sz, anchor, offsetX, offsetY);
             if (**PLPIXELSNAP)
                 lb.round();
-            Render::GL::g_pHyprOpenGL->renderTexture(ctx, tex, lb, {.a = 1.0});
+            Render::GL::gl()->renderTexture(ctx, tex, lb, {.a = 1.0});
         };
 
         if (**PLBGEN)
@@ -581,15 +581,15 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
                 grad.m_colors.push_back(spec.c2);
                 grad.m_angle = spec.angleDeg * (float)M_PI / 180.f;
                 grad.updateColorsOk();
-                Render::GL::g_pHyprOpenGL->renderBorder(ctx, box, grad, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
+                Render::GL::gl()->renderBorder(ctx, box, grad, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
             }
         } else if (!effectiveSpec.empty()) {
             Hyprexpo::SColorRGBA parsedColor;
             if (Hyprexpo::parseSolidColorSpec(effectiveSpec, parsedColor)) {
                 CHyprColor color{parsedColor.r, parsedColor.g, parsedColor.b, parsedColor.a};
-                Render::GL::g_pHyprOpenGL->renderBorder(ctx, box, color, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
+                Render::GL::gl()->renderBorder(ctx, box, color, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
             } else {
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid border color config: {}", effectiveSpec);
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid border color config: {}", effectiveSpec);
             }
         }
     };
@@ -611,19 +611,19 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
             grad.m_colors = {spec.c1, spec.c2};
             grad.m_angle  = spec.angleDeg * (float)M_PI / 180.f;
             grad.updateColorsOk();
-            Render::GL::g_pHyprOpenGL->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
+            Render::GL::gl()->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
             return;
         }
 
         Hyprexpo::SColorRGBA parsedColor;
         if (!Hyprexpo::parseSolidColorSpec(effectiveSpec, parsedColor)) {
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid drag_drop_proxy_border_color config: {}", effectiveSpec);
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid drag_drop_proxy_border_color config: {}", effectiveSpec);
             return;
         }
 
         Config::CGradientValueData grad{CHyprColor{parsedColor.r, parsedColor.g, parsedColor.b, parsedColor.a}};
         grad.updateColorsOk();
-        Render::GL::g_pHyprOpenGL->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
+        Render::GL::gl()->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
     };
 
     std::vector<std::string> selectionTokens;
@@ -766,7 +766,7 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
                 const int autoRound     = std::min(RND_FOC, maxProxyRound);
                 const int round        = **PDRAGPROXYROUND >= 0 ? std::min(std::max(0, (int)std::lround((double)**PDRAGPROXYROUND * MON->m_scale)), maxProxyRound) : autoRound;
 
-                Render::GL::g_pHyprOpenGL->renderRect(ctx, proxy, CHyprColor{(uint64_t)(g_overviewDrag.state.moved ? **PDRAGPROXYACTCOL : **PDRAGPROXYCOL)}, {.round = round, .roundingPower = ROUND_PWR});
+                Render::GL::gl()->renderRect(ctx, proxy, CHyprColor{(uint64_t)(g_overviewDrag.state.moved ? **PDRAGPROXYACTCOL : **PDRAGPROXYCOL)}, {.round = round, .roundingPower = ROUND_PWR});
 
                 const int borderWidth = **PDRAGPROXYBWIDTH >= 0 ? **PDRAGPROXYBWIDTH : std::max(2, (int)**PBWIDTH + 1);
                 std::string effectiveSpec = std::string{*PDRAGPROXYBORDER}.empty() ? std::string{*PBCOLFOC} : std::string{*PDRAGPROXYBORDER};
@@ -833,9 +833,9 @@ void COverview::renderWindowIcons(Render::CRenderContext& ctx, int id, const CBo
         if (BG) {
             CBox bg{BGBOX.x, BGBOX.y, BGBOX.w, BGBOX.h};
             bg.round();
-            Render::GL::g_pHyprOpenGL->renderRect(ctx, bg, bgColor, {.round = std::min(ROUND, (int)(bg.w / 2))});
+            Render::GL::gl()->renderRect(ctx, bg, bgColor, {.round = std::min(ROUND, (int)(bg.w / 2))});
         }
         CBox icon{BOX.x, BOX.y, BOX.w, BOX.h};
-        Render::GL::g_pHyprOpenGL->renderTexture(ctx, TEX, icon.round(), {.a = alpha});
+        Render::GL::gl()->renderTexture(ctx, TEX, icon.round(), {.a = alpha});
     }
 }
