@@ -85,19 +85,41 @@ std::optional<std::vector<int64_t>> expandDynamicWorkspaceIDs(const std::vector<
     if (maxExpandedWorkspaces == 0)
         return std::nullopt;
 
-    const int64_t  minID = normalized.front();
+    // Named workspaces have no positive ID, so only numbered ones define the range to fill.
+    const auto firstNumbered = std::upper_bound(normalized.begin(), normalized.end(), int64_t{0});
+    if (firstNumbered == normalized.end())
+        return normalized;
+
+    const int64_t  minID = *firstNumbered;
     const int64_t  maxID = normalized.back();
     const __int128 expandedCountWide = static_cast<__int128>(maxID) - static_cast<__int128>(minID) + 1;
     if (expandedCountWide <= 0 || expandedCountWide > static_cast<__int128>(maxExpandedWorkspaces))
         return std::nullopt;
 
     const std::size_t expandedCount = static_cast<std::size_t>(expandedCountWide);
-    std::vector<int64_t> expanded;
-    expanded.reserve(expandedCount);
+    std::vector<int64_t> expanded(normalized.begin(), firstNumbered);
+    expanded.reserve(expanded.size() + expandedCount);
     for (std::size_t offset = 0; offset < expandedCount; ++offset)
         expanded.push_back(minID + static_cast<int64_t>(offset));
 
     return expanded;
+}
+
+bool includeInDynamicGrid(int64_t workspaceID, int windowCount, bool skipEmpty) {
+    return windowCount > 0 || (!skipEmpty && workspaceID > 0);
+}
+
+std::vector<int64_t> clampDynamicWorkspaceIDs(std::vector<int64_t> workspaceIDs, int64_t currentWorkspaceID, std::size_t maxWorkspaces) {
+    if (workspaceIDs.size() <= maxWorkspaces)
+        return workspaceIDs;
+
+    const auto limit       = workspaceIDs.begin() + static_cast<std::ptrdiff_t>(maxWorkspaces);
+    const bool currentLost = std::find(limit, workspaceIDs.end(), currentWorkspaceID) != workspaceIDs.end();
+    workspaceIDs.erase(limit, workspaceIDs.end());
+    if (currentLost && !workspaceIDs.empty())
+        workspaceIDs.back() = currentWorkspaceID;
+
+    return workspaceIDs;
 }
 
 SSize aspectCorrectTileSize(double screenW, double screenH, int cols, int rows, double gap) {

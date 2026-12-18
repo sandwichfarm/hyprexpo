@@ -956,11 +956,32 @@ int main() {
     const auto distantGapFill = expandDynamicWorkspaceIDs({1, 5000}, true, 64);
     expect(!distantGapFill.has_value(), "distant fill_gaps range is rejected before allocation");
 
-    const auto extremeGapFill = expandDynamicWorkspaceIDs({std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()}, true, 64);
+    const auto extremeGapFill = expandDynamicWorkspaceIDs({1, std::numeric_limits<int64_t>::max()}, true, 64);
     expect(!extremeGapFill.has_value(), "fill_gaps span check cannot overflow");
 
     const auto sparseWithoutFill = expandDynamicWorkspaceIDs({1, 5000}, false, 64);
     expect(sparseWithoutFill == std::optional<std::vector<int64_t>>{{1, 5000}}, "disabled fill_gaps preserves sparse workspace IDs");
+
+    const auto namedGapFill = expandDynamicWorkspaceIDs({4, -1337, 2}, true, 64);
+    expect(namedGapFill == std::optional<std::vector<int64_t>>{{-1337, 2, 3, 4}}, "named workspaces stay visible without widening the fill_gaps range");
+    const auto onlyNamedGapFill = expandDynamicWorkspaceIDs({-1337, -1340}, true, 64);
+    expect(onlyNamedGapFill == std::optional<std::vector<int64_t>>{{-1340, -1337}}, "fill_gaps never fills between named workspaces");
+    expect(!expandDynamicWorkspaceIDs({-1337, 1, 5000}, true, 64).has_value(), "named workspaces do not hide an oversized numbered range");
+
+    expect(includeInDynamicGrid(2, 0, false), "skip_empty = 0 keeps empty workspaces in the dynamic grid");
+    expect(!includeInDynamicGrid(2, 0, true), "skip_empty = 1 drops empty workspaces from the dynamic grid");
+    expect(includeInDynamicGrid(2, 1, false) && includeInDynamicGrid(2, 1, true), "occupied workspaces are always in the dynamic grid");
+    expect(!includeInDynamicGrid(-1, 0, false), "empty named workspaces do not add an unselectable tile");
+    expect(includeInDynamicGrid(-1, 1, false) && includeInDynamicGrid(-1, 1, true), "occupied named workspaces stay in the dynamic grid");
+
+    using IDs = std::vector<int64_t>;
+    expect(clampDynamicWorkspaceIDs({1, 2, 3}, 3, 3) == IDs{1, 2, 3}, "dynamic grids at the tile limit are unchanged");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 1, 3) == IDs{1, 2, 3}, "clamping keeps a leading current workspace");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 3, 3) == IDs{1, 2, 3}, "clamping keeps a current workspace on the limit");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 4, 3) == IDs{1, 2, 4}, "clamping keeps a current workspace just past the limit");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 5, 3) == IDs{1, 2, 5}, "clamping keeps a trailing current workspace");
+    expect(clampDynamicWorkspaceIDs({1, 2, 3, 4, 5}, 9, 3) == IDs{1, 2, 3}, "clamping does not add a current workspace that was filtered out");
+    expect(clampDynamicWorkspaceIDs({1, 2}, 1, 0).empty(), "a zero tile limit yields no tiles");
 
     expect(!shouldShowWorkspaceLabel(false, "always", true, true, true), "modern label_enable disables labels in dynamic mode");
     expect(!shouldShowWorkspaceLabel(true, "never", true, true, true), "modern label_show never hides labels in dynamic mode");

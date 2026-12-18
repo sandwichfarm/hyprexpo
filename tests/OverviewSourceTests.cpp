@@ -414,6 +414,11 @@ int main() {
     const auto dynamicResizePos = overviewConstructor.find("images.resize(visibleWorkspaceIDs.size())");
     expect(gapExpansionPos != std::string::npos, "dynamic workspace enumeration uses the bounded expansion helper");
     expect(dynamicResizePos != std::string::npos && gapExpansionPos < dynamicResizePos, "dynamic expansion is bounded before image allocation");
+    expectContains(overviewConstructor, "!Hyprexpo::includeInDynamicGrid(workspaceID(workspace), workspace->getWindowCount(), skipEmpty)", "dynamic enumeration filters empty workspaces only through skip_empty");
+    expectContains(overviewConstructor, "if (visibleWorkspaceIDs.empty())\n            visibleWorkspaceIDs.push_back(currentWorkspaceID);", "dynamic grids always fall back to the current workspace");
+    expectOrder(overviewConstructor, "Hyprexpo::expandDynamicWorkspaceIDs(", "Hyprexpo::clampDynamicWorkspaceIDs(", "the tile limit covers named and gap-filled workspaces together");
+    expectOrder(overviewConstructor, "Hyprexpo::clampDynamicWorkspaceIDs(", "images.resize(visibleWorkspaceIDs.size())", "dynamic grids are clamped before image allocation");
+    expectContains(overviewConstructor, "const bool anchorSelector = !dynamicGrid && !crossMonitor &&", "dynamic grids never create the workspace_method anchor workspace");
     expect(overviewConstructor.find("for (int64_t id = minID; id <= maxID; ++id)") == std::string::npos,
            "dynamic workspace enumeration has no unbounded min-to-max fill loop");
 
