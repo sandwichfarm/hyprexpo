@@ -179,7 +179,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
 
     destroyAllOverviews();
     clearOverviewBackgroundCache();
-    auto& ctx = g_pHyprRenderer->context();
+    auto& ctx = Render::renderer()->context();
     ctx.m_pass.removeAllOfType("COverviewPassElement");
     if (ctx.m_currentPass && ctx.m_currentPass != &ctx.m_pass)
         ctx.m_currentPass->removeAllOfType("COverviewPassElement");

@@ -9,8 +9,8 @@
 #include <hyprland/src/config/values/types/FloatValue.hpp>
 #include <hyprland/src/config/values/types/IntValue.hpp>
 #include <hyprland/src/config/values/types/StringValue.hpp>
-#include <hyprland/src/managers/input/trackpad/GestureTypes.hpp>
-#include <hyprland/src/managers/input/trackpad/TrackpadGestures.hpp>
+#include <hyprland/src/input/trackpad/GestureTypes.hpp>
+#include <hyprland/src/input/trackpad/TrackpadGestures.hpp>
 #include <expected>
 #include <string>
 
@@ -20,7 +20,7 @@ static void addConfigValue(SP<Config::Values::IValue> value) {
 
 // Hyprlang skips plugin validators; runtime sync validates again.
 static std::expected<void, std::string> validateGestureDirection(const Config::STRING& value) {
-    if (!g_pTrackpadGestures || g_pTrackpadGestures->dirForString(value) != TRACKPAD_GESTURE_DIR_NONE)
+    if (!Input::Trackpad::gestures() || Input::Trackpad::gestures()->dirForString(value) != TRACKPAD_GESTURE_DIR_NONE)
         return {};
 
     return std::unexpected("invalid direction '" + value + "'");

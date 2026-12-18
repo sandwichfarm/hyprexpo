@@ -12,7 +12,7 @@
 #include <hyprland/src/render/Texture.hpp>
 #include <hyprland/src/helpers/AnimatedVariable.hpp>
 #include <hyprland/src/helpers/signal/Signal.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/eventLoop/EventLoopTimer.hpp>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -166,7 +166,7 @@ class COverview final : public IOverviewSession {
     std::vector<int>             queuedRedrawIDs;
     std::vector<int64_t>         settlingRedrawWorkspaceIDs;
     int                          redrawSettleTicks = 0;
-    SP<CEventLoopTimer>          redrawSettleTimer;
+    SP<EventLoop::CEventLoopTimer>          redrawSettleTimer;
 
     std::vector<SWorkspaceImage> images;
 

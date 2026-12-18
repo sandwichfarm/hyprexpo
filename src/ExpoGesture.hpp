@@ -1,6 +1,6 @@
 #pragma once
 
-#include <hyprland/src/managers/input/trackpad/gestures/ITrackpadGesture.hpp>
+#include <hyprland/src/input/trackpad/gestures/ITrackpadGesture.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 
 class IOverviewSession;

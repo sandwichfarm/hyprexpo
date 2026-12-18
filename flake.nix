@@ -4,7 +4,7 @@
       type = "github";
       owner = "hyprwm";
       repo = "Hyprland";
-      rev = "11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947";
+      rev = "d709fb08229598b992fdaf579a249ea408ea47df";
     };
 
     nixpkgs.follows = "hyprland/nixpkgs";

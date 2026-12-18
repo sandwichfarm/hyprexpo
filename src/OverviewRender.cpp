@@ -17,9 +17,9 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
 #undef private
 #undef protected
 #include <algorithm>
@@ -39,7 +39,7 @@ void COverview::redrawID(int id, bool forcelowres) {
 
     blockOverviewRendering = true;
 
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     settleWorkspaceMoveAnimations();
 
     if (images.empty()) {
@@ -64,7 +64,7 @@ void COverview::redrawID(int id, bool forcelowres) {
         PWORKSPACE = image.pWorkspace;
     }
     else {
-        for (const auto& w : State::workspaceState()->workspacesCopy()) {
+        for (const auto& w : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(w, image.workspaceID)) {
                 PWORKSPACE = w;
                 break;
@@ -104,7 +104,7 @@ void COverview::damage() {
         return;
 
     blockDamageReporting = true;
-    g_pHyprRenderer->damageMonitor(MON);
+    Render::renderer()->damageMonitor(MON);
     blockDamageReporting = false;
 }
 
@@ -124,7 +124,7 @@ void COverview::onDamageReported() {
     damage();
 
     blockDamageReporting = true;
-    g_pHyprRenderer->damageBox(texbox);
+    Render::renderer()->damageBox(texbox);
     blockDamageReporting = false;
     MON->scheduleFrame();
 }
@@ -139,7 +139,7 @@ void COverview::onSourceMonitorDamage(const PHLMONITOR& source) {
     for (size_t i = 0; i < images.size(); ++i) {
         auto& image = images[i];
         if (!image.pWorkspace) {
-            for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+            for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
                 if (workspaceHasID(workspace, image.workspaceID)) {
                     image.pWorkspace = workspace;
                     break;
@@ -198,7 +198,7 @@ void COverview::close(bool switchToSelection) {
         const auto key = overviewMonitorKey(MON);
         const auto generation = m_sessionGeneration;
         // Leave the input/animation stack before destroying sessions or changing focus.
-        g_pEventLoopManager->doLater([key, generation, SELECTED] {
+        EventLoop::mgr()->doLater([key, generation, SELECTED] {
             if (!overviewForSession(key, generation))
                 return;
             destroyAllOverviews();
@@ -208,14 +208,14 @@ void COverview::close(bool switchToSelection) {
             TARGET->setSpecialWorkspace(0);
             const auto CHANGE = Config::Actions::changeWorkspace(SELECTED);
             if (!CHANGE) {
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to select foreign workspace: {}", CHANGE.error().message);
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to select foreign workspace: {}", CHANGE.error().message);
                 return;
             }
             const auto MOVE = Config::Actions::moveCursor(TARGET->m_position + TARGET->m_size / 2.0);
             if (!MOVE)
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to move cursor: {}", MOVE.error().message);
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to move cursor: {}", MOVE.error().message);
             for (const auto& monitor : State::monitorState()->monitors()) {
-                g_pHyprRenderer->damageMonitor(monitor);
+                Render::renderer()->damageMonitor(monitor);
                 monitor->scheduleFrame();
             }
         });
@@ -251,7 +251,7 @@ void COverview::close(bool switchToSelection) {
             NEWIDWS = ensureWorkspaceForTile(SAFEID);
 
         if (!NEWIDWS) {
-            for (const auto& w : State::workspaceState()->workspacesCopy()) {
+            for (const auto& w : State::Workspace::state()->workspacesCopy()) {
                 if (workspaceHasID(w, NEWID)) {
                     NEWIDWS = w;
                     break;
@@ -266,7 +266,7 @@ void COverview::close(bool switchToSelection) {
 
         const auto CHANGE = Config::Actions::changeWorkspace(NEWIDWS);
         if (!CHANGE)
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to change workspace: {}", CHANGE.error().message);
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to change workspace: {}", CHANGE.error().message);
 
         if (CHANGE && OLDWS != MON->m_activeWorkspace) {
             Animation::Workspace::startAnimation(MON->m_activeWorkspace, Animation::Workspace::ANIMATION_TYPE_IN, true, true);
@@ -313,7 +313,7 @@ void COverview::onWorkspaceChange() {
 }
 
 void COverview::render(Render::CRenderContext& ctx) {
-    g_pHyprRenderer->addPassElement(ctx, makeUnique<COverviewPassElement>(pMonitor.lock(), m_sessionGeneration));
+    Render::renderer()->addPassElement(ctx, makeUnique<COverviewPassElement>(pMonitor.lock(), m_sessionGeneration));
 }
 
 bool COverview::shouldRenderOverviewForMonitor(const PHLMONITOR& monitor) const {
@@ -351,15 +351,15 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
     if (!m_background.render(ctx, MON) && wallpaperBg && MON->m_background) {
         CRegion backgroundDamage{0, 0, INT16_MAX, INT16_MAX};
         CBox    backgroundBox{{0, 0}, MON->m_transformedSize};
-        Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, MON->m_background, backgroundBox, {.damage = &backgroundDamage, .a = 1.0f});
-        Render::GL::g_pHyprOpenGL->renderRect(ctx, backgroundBox, CHyprColor{0x00000066}, {});
+        Render::GL::gl()->renderTextureInternal(ctx, MON->m_background, backgroundBox, {.damage = &backgroundDamage, .a = 1.0f});
+        Render::GL::gl()->renderRect(ctx, backgroundBox, CHyprColor{0x00000066}, {});
     }
 
-    auto* const* PTILEROUND  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding")->getDataStaticPtr();
-    auto* const* PTOUNDPWR   = (Hyprlang::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_power")->getDataStaticPtr();
-    auto* const* PTILEROUNDF = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_focus")->getDataStaticPtr();
-    auto* const* PTILEROUNDC = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_current")->getDataStaticPtr();
-    auto* const* PTILEROUNDH = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_hover")->getDataStaticPtr();
+    auto* const* PTILEROUND  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding")->getDataStaticPtr();
+    auto* const* PTOUNDPWR   = (Config::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_power")->getDataStaticPtr();
+    auto* const* PTILEROUNDF = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_focus")->getDataStaticPtr();
+    auto* const* PTILEROUNDC = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_current")->getDataStaticPtr();
+    auto* const* PTILEROUNDH = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:tile_rounding_hover")->getDataStaticPtr();
 
     const int   BASE_ROUND_SCALED    = std::max(0, (int)std::lround((double)**PTILEROUND * MON->m_scale));
     const int   FOCUS_ROUND_SCALED   = **PTILEROUNDF >= 0 ? std::max(0, (int)std::lround((double)**PTILEROUNDF * MON->m_scale)) : BASE_ROUND_SCALED;
@@ -404,60 +404,60 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
 
             CRegion damage{0, 0, INT16_MAX, INT16_MAX};
             if (const auto texture = images[id].fb ? images[id].fb->getTexture() : nullptr; texture)
-                Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, texture, texbox, {.damage = &damage, .a = alpha, .round = tileRound, .roundingPower = ROUND_PWR});
+                Render::GL::gl()->renderTextureInternal(ctx, texture, texbox, {.damage = &damage, .a = alpha, .round = tileRound, .roundingPower = ROUND_PWR});
 
             renderWindowIcons(ctx, id, texbox, alpha);
         }
     }
 
     // overlays: labels and borders
-    auto* const* PLABELEN    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_enable")->getDataStaticPtr();
-    auto* const* PLABELSIZE  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_size")->getDataStaticPtr();
-    auto const*  PLABELPOS   = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_position")->getDataStaticPtr();
-    auto const*  PLABELPOSL  = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_pos")->getDataStaticPtr();
-    auto* const* PLABELSIZEL = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_size")->getDataStaticPtr();
-    auto* const* PACTCOL     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:active_highlight_col")->getDataStaticPtr();
-    auto* const* PHOVCOL     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:hover_highlight_col")->getDataStaticPtr();
-    auto const*  PLABELMODE  = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_text_mode")->getDataStaticPtr();
-    auto const*  PTOKENMAP   = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_token_map")->getDataStaticPtr();
-    auto* const* PLABELOX    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_offset_x")->getDataStaticPtr();
-    auto* const* PLABELOY    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_offset_y")->getDataStaticPtr();
-    auto const*  PLABELSHOW  = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_show")->getDataStaticPtr();
-    auto* const* PLCOLDEF    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_default")->getDataStaticPtr();
-    auto* const* PLCOLHOV    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_hover")->getDataStaticPtr();
-    auto* const* PLCOLFOC    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_focus")->getDataStaticPtr();
-    auto* const* PLCOLCUR    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_current")->getDataStaticPtr();
-    auto* const* PWSNUMCOL   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:workspace_number_color")->getDataStaticPtr();
-    auto* const* PLSCALEH    = (Hyprlang::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_scale_hover")->getDataStaticPtr();
-    auto* const* PLSCALEF    = (Hyprlang::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_scale_focus")->getDataStaticPtr();
-    auto* const* PLBGEN      = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_enable")->getDataStaticPtr();
-    auto* const* PLBGCOL     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_color")->getDataStaticPtr();
-    auto* const* PLBGROUND   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_rounding")->getDataStaticPtr();
-    auto const*  PLBGSHAPE   = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_shape")->getDataStaticPtr();
-    auto* const* PLBGPAD     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_padding")->getDataStaticPtr();
+    auto* const* PLABELEN    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_enable")->getDataStaticPtr();
+    auto* const* PLABELSIZE  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_size")->getDataStaticPtr();
+    auto const*  PLABELPOS   = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_position")->getDataStaticPtr();
+    auto const*  PLABELPOSL  = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_pos")->getDataStaticPtr();
+    auto* const* PLABELSIZEL = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_size")->getDataStaticPtr();
+    auto* const* PACTCOL     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:active_highlight_col")->getDataStaticPtr();
+    auto* const* PHOVCOL     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:hover_highlight_col")->getDataStaticPtr();
+    auto const*  PLABELMODE  = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_text_mode")->getDataStaticPtr();
+    auto const*  PTOKENMAP   = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_token_map")->getDataStaticPtr();
+    auto* const* PLABELOX    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_offset_x")->getDataStaticPtr();
+    auto* const* PLABELOY    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_offset_y")->getDataStaticPtr();
+    auto const*  PLABELSHOW  = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_show")->getDataStaticPtr();
+    auto* const* PLCOLDEF    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_default")->getDataStaticPtr();
+    auto* const* PLCOLHOV    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_hover")->getDataStaticPtr();
+    auto* const* PLCOLFOC    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_focus")->getDataStaticPtr();
+    auto* const* PLCOLCUR    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_color_current")->getDataStaticPtr();
+    auto* const* PWSNUMCOL   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:workspace_number_color")->getDataStaticPtr();
+    auto* const* PLSCALEH    = (Config::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_scale_hover")->getDataStaticPtr();
+    auto* const* PLSCALEF    = (Config::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_scale_focus")->getDataStaticPtr();
+    auto* const* PLBGEN      = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_enable")->getDataStaticPtr();
+    auto* const* PLBGCOL     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_color")->getDataStaticPtr();
+    auto* const* PLBGROUND   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_rounding")->getDataStaticPtr();
+    auto const*  PLBGSHAPE   = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_bg_shape")->getDataStaticPtr();
+    auto* const* PLBGPAD     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_padding")->getDataStaticPtr();
 
-    auto* const* PBWIDTH     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_width")->getDataStaticPtr();
-    auto const*  PBCOLCUR    = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_color_current")->getDataStaticPtr();
-    auto const*  PBCOLFOC    = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_color_focus")->getDataStaticPtr();
-    auto const*  PBCOLHOV    = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_color_hover")->getDataStaticPtr();
-    auto const*  PBGRCUR     = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_grad_current")->getDataStaticPtr();
-    auto const*  PBGREFOC    = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_grad_focus")->getDataStaticPtr();
-    auto const*  PBGREHOV    = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_grad_hover")->getDataStaticPtr();
+    auto* const* PBWIDTH     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_width")->getDataStaticPtr();
+    auto const*  PBCOLCUR    = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_color_current")->getDataStaticPtr();
+    auto const*  PBCOLFOC    = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_color_focus")->getDataStaticPtr();
+    auto const*  PBCOLHOV    = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_color_hover")->getDataStaticPtr();
+    auto const*  PBGRCUR     = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_grad_current")->getDataStaticPtr();
+    auto const*  PBGREFOC    = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_grad_focus")->getDataStaticPtr();
+    auto const*  PBGREHOV    = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:border_grad_hover")->getDataStaticPtr();
 
-    auto* const* PDRAGPROXYCOL    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_color")->getDataStaticPtr();
-    auto* const* PDRAGPROXYACTCOL = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_active_color")->getDataStaticPtr();
-    auto const*  PDRAGPROXYBORDER = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_border_color")->getDataStaticPtr();
-    auto* const* PDRAGPROXYBWIDTH = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_border_width")->getDataStaticPtr();
-    auto* const* PDRAGPROXYROUND  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_rounding")->getDataStaticPtr();
-    auto const*  PDRAGSOURCEBORDER = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_source_border_color")->getDataStaticPtr();
-    auto* const* PDRAGSOURCEBWIDTH = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_source_border_width")->getDataStaticPtr();
+    auto* const* PDRAGPROXYCOL    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_color")->getDataStaticPtr();
+    auto* const* PDRAGPROXYACTCOL = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_active_color")->getDataStaticPtr();
+    auto const*  PDRAGPROXYBORDER = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_border_color")->getDataStaticPtr();
+    auto* const* PDRAGPROXYBWIDTH = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_border_width")->getDataStaticPtr();
+    auto* const* PDRAGPROXYROUND  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_proxy_rounding")->getDataStaticPtr();
+    auto const*  PDRAGSOURCEBORDER = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_source_border_color")->getDataStaticPtr();
+    auto* const* PDRAGSOURCEBWIDTH = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:drag_drop_source_border_width")->getDataStaticPtr();
 
-    auto* const* PSELECTEN   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_enable")->getDataStaticPtr();
-    auto const*  PSELECTMAP  = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_token_map")->getDataStaticPtr();
-    auto const*  PSELECTPOS  = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_position")->getDataStaticPtr();
-    auto* const* PSELECTOX   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_offset_x")->getDataStaticPtr();
-    auto* const* PSELECTOY   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_offset_y")->getDataStaticPtr();
-    auto* const* PSELECTCOL  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_color")->getDataStaticPtr();
+    auto* const* PSELECTEN   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_enable")->getDataStaticPtr();
+    auto const*  PSELECTMAP  = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_token_map")->getDataStaticPtr();
+    auto const*  PSELECTPOS  = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_position")->getDataStaticPtr();
+    auto* const* PSELECTOX   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_offset_x")->getDataStaticPtr();
+    auto* const* PSELECTOY   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_offset_y")->getDataStaticPtr();
+    auto* const* PSELECTCOL  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:selection_label_color")->getDataStaticPtr();
 
     auto normalizeAnchor = [](std::string anchor) {
         std::replace(anchor.begin(), anchor.end(), '_', '-');
@@ -472,7 +472,7 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
         if (image.pWorkspace && !image.pWorkspace->displayName().empty())
             return image.pWorkspace->displayName();
 
-        for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
             if (!workspace || !workspaceHasID(workspace, image.workspaceID))
                 continue;
 
@@ -500,7 +500,7 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
         if (!tex || tex->m_texID == 0)
             return;
 
-        auto* const* PLPIXELSNAP = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_pixel_snap")->getDataStaticPtr();
+        auto* const* PLPIXELSNAP = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_pixel_snap")->getDataStaticPtr();
 
         auto placeBox = [&](const CBox& tileBox, const Vector2D& size, const std::string& anchorName, int offsetX2, int offsetY2) -> CBox {
             double x = tileBox.x, y = tileBox.y;
@@ -539,15 +539,15 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
                 bg.round();
                 lb.round();
             }
-            Render::GL::g_pHyprOpenGL->renderRect(ctx, bg, CHyprColor{(uint64_t)**PLBGCOL}, {.round = roundPx});
-            Render::GL::g_pHyprOpenGL->renderTexture(ctx, tex, lb, {.a = 1.0});
+            Render::GL::gl()->renderRect(ctx, bg, CHyprColor{(uint64_t)**PLBGCOL}, {.round = roundPx});
+            Render::GL::gl()->renderTexture(ctx, tex, lb, {.a = 1.0});
         };
 
         auto drawNoBG = [&]() {
             CBox lb = placeBox(tile, sz, anchor, offsetX, offsetY);
             if (**PLPIXELSNAP)
                 lb.round();
-            Render::GL::g_pHyprOpenGL->renderTexture(ctx, tex, lb, {.a = 1.0});
+            Render::GL::gl()->renderTexture(ctx, tex, lb, {.a = 1.0});
         };
 
         if (**PLBGEN)
@@ -581,15 +581,15 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
                 grad.m_colors.push_back(spec.c2);
                 grad.m_angle = spec.angleDeg * (float)M_PI / 180.f;
                 grad.updateColorsOk();
-                Render::GL::g_pHyprOpenGL->renderBorder(ctx, box, grad, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
+                Render::GL::gl()->renderBorder(ctx, box, grad, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
             }
         } else if (!effectiveSpec.empty()) {
             Hyprexpo::SColorRGBA parsedColor;
             if (Hyprexpo::parseSolidColorSpec(effectiveSpec, parsedColor)) {
                 CHyprColor color{parsedColor.r, parsedColor.g, parsedColor.b, parsedColor.a};
-                Render::GL::g_pHyprOpenGL->renderBorder(ctx, box, color, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
+                Render::GL::gl()->renderBorder(ctx, box, color, {.round = roundScaled, .roundingPower = ROUND_PWR, .borderSize = BWIDTH});
             } else {
-                Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid border color config: {}", effectiveSpec);
+                Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid border color config: {}", effectiveSpec);
             }
         }
     };
@@ -611,19 +611,19 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
             grad.m_colors = {spec.c1, spec.c2};
             grad.m_angle  = spec.angleDeg * (float)M_PI / 180.f;
             grad.updateColorsOk();
-            Render::GL::g_pHyprOpenGL->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
+            Render::GL::gl()->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
             return;
         }
 
         Hyprexpo::SColorRGBA parsedColor;
         if (!Hyprexpo::parseSolidColorSpec(effectiveSpec, parsedColor)) {
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid drag_drop_proxy_border_color config: {}", effectiveSpec);
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid drag_drop_proxy_border_color config: {}", effectiveSpec);
             return;
         }
 
         Config::CGradientValueData grad{CHyprColor{parsedColor.r, parsedColor.g, parsedColor.b, parsedColor.a}};
         grad.updateColorsOk();
-        Render::GL::g_pHyprOpenGL->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
+        Render::GL::gl()->renderBorder(ctx, proxy, grad, {.round = round, .roundingPower = ROUND_PWR, .borderSize = borderWidth});
     };
 
     std::vector<std::string> selectionTokens;
@@ -766,7 +766,7 @@ void COverview::fullRender(Render::CRenderContext& ctx) {
                 const int autoRound     = std::min(RND_FOC, maxProxyRound);
                 const int round        = **PDRAGPROXYROUND >= 0 ? std::min(std::max(0, (int)std::lround((double)**PDRAGPROXYROUND * MON->m_scale)), maxProxyRound) : autoRound;
 
-                Render::GL::g_pHyprOpenGL->renderRect(ctx, proxy, CHyprColor{(uint64_t)(g_overviewDrag.state.moved ? **PDRAGPROXYACTCOL : **PDRAGPROXYCOL)}, {.round = round, .roundingPower = ROUND_PWR});
+                Render::GL::gl()->renderRect(ctx, proxy, CHyprColor{(uint64_t)(g_overviewDrag.state.moved ? **PDRAGPROXYACTCOL : **PDRAGPROXYCOL)}, {.round = round, .roundingPower = ROUND_PWR});
 
                 const int borderWidth = **PDRAGPROXYBWIDTH >= 0 ? **PDRAGPROXYBWIDTH : std::max(2, (int)**PBWIDTH + 1);
                 std::string effectiveSpec = std::string{*PDRAGPROXYBORDER}.empty() ? std::string{*PBCOLFOC} : std::string{*PDRAGPROXYBORDER};
@@ -795,7 +795,7 @@ void COverview::renderWindowIcons(Render::CRenderContext& ctx, int id, const CBo
         return;
 
     const auto   POSITION = HyprlandAPI::stringValue("plugin:hyprexpo:window_icon_position");
-    auto* const* PRATIO   = (Hyprlang::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:window_icon_size_ratio")->getDataStaticPtr();
+    auto* const* PRATIO   = (Config::FLOAT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:window_icon_size_ratio")->getDataStaticPtr();
     const double SCALE    = MON->m_scale;
     const int    MAXPX    = std::max(1, (int)std::lround(HyprlandAPI::intValue("plugin:hyprexpo:window_icon_size") * SCALE));
     const double OFFX     = HyprlandAPI::intValue("plugin:hyprexpo:window_icon_offset_x") * SCALE;
@@ -833,9 +833,9 @@ void COverview::renderWindowIcons(Render::CRenderContext& ctx, int id, const CBo
         if (BG) {
             CBox bg{BGBOX.x, BGBOX.y, BGBOX.w, BGBOX.h};
             bg.round();
-            Render::GL::g_pHyprOpenGL->renderRect(ctx, bg, bgColor, {.round = std::min(ROUND, (int)(bg.w / 2))});
+            Render::GL::gl()->renderRect(ctx, bg, bgColor, {.round = std::min(ROUND, (int)(bg.w / 2))});
         }
         CBox icon{BOX.x, BOX.y, BOX.w, BOX.h};
-        Render::GL::g_pHyprOpenGL->renderTexture(ctx, TEX, icon.round(), {.a = alpha});
+        Render::GL::gl()->renderTexture(ctx, TEX, icon.round(), {.a = alpha});
     }
 }

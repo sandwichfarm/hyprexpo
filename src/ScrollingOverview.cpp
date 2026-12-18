@@ -15,12 +15,12 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/event/EventBus.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/input/InputManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <hyprutils/utils/ScopeGuard.hpp>
 #undef private
 #undef protected
@@ -62,7 +62,7 @@ CHyprColor applyTransitionOpacity(const CHyprColor& color, const SOverviewTransi
 }
 
 void scheduleScrollingOverviewRemoval(uint64_t monitorKey, uint64_t generation) {
-    g_pEventLoopManager->doLater([monitorKey, generation]() {
+    EventLoop::mgr()->doLater([monitorKey, generation]() {
         auto* const OV = overviewForSession(monitorKey, generation);
         if (!OV)
             return;
@@ -70,7 +70,7 @@ void scheduleScrollingOverviewRemoval(uint64_t monitorKey, uint64_t generation) 
         destroyOverview(OV);
         if (!MON)
             return;
-        g_pHyprRenderer->damageMonitor(MON);
+        Render::renderer()->damageMonitor(MON);
         MON->scheduleFrame();
     });
 }
@@ -211,7 +211,7 @@ void CScrollingOverview::applyInputEffects(const SInputEffects& effects, const S
             const auto generation = m_sessionGeneration;
             const auto monitorKey = overviewMonitorKey(m_monitor.lock());
             setClosing(true);
-            g_pEventLoopManager->doLater([monitorKey, generation]() {
+            EventLoop::mgr()->doLater([monitorKey, generation]() {
                 if (auto* const OV = overviewForSession(monitorKey, generation))
                     OV->close(false);
             });
@@ -241,16 +241,16 @@ void CScrollingOverview::applyInputEffects(const SInputEffects& effects, const S
                 const auto result = moveScrollingTarget(sourceRow->workspace, destinationRow ? destinationRow->workspace : PHLWORKSPACE{}, MON, request);
                 const auto diagnostic = mutationDiagnosticJson(result);
                 if (result.outcome == EMutationOutcome::RollbackFailed) {
-                    Log::logger->log(Log::ERR, Log::logFnName(), "HYPREXPO_SCROLLING_MUTATION {}", diagnostic);
+                    Log::logger()->log(Log::ERR, Log::logFnName(), "HYPREXPO_SCROLLING_MUTATION {}", diagnostic);
                     const auto generation = m_sessionGeneration;
                     const auto monitorKey = overviewMonitorKey(m_monitor.lock());
                     setClosing(true);
-                    g_pEventLoopManager->doLater([monitorKey, generation]() {
+                    EventLoop::mgr()->doLater([monitorKey, generation]() {
                         if (auto* const OV = overviewForSession(monitorKey, generation))
                             OV->close(false);
                     });
                 } else {
-                    Log::logger->log(Log::INFO, Log::logFnName(), "HYPREXPO_SCROLLING_MUTATION {}", diagnostic);
+                    Log::logger()->log(Log::INFO, Log::logFnName(), "HYPREXPO_SCROLLING_MUTATION {}", diagnostic);
                     switch (result.outcome) {
                         case EMutationOutcome::Committed:
                         case EMutationOutcome::RolledBack:
@@ -269,7 +269,7 @@ void CScrollingOverview::applyInputEffects(const SInputEffects& effects, const S
         setClosing(true);
         const auto generation = m_sessionGeneration;
         const auto monitorKey = overviewMonitorKey(m_monitor.lock());
-        g_pEventLoopManager->doLater([monitorKey, generation]() {
+        EventLoop::mgr()->doLater([monitorKey, generation]() {
             if (auto* const OV = overviewForSession(monitorKey, generation))
                 closeOverviewsSelecting(OV);
         });
@@ -297,14 +297,14 @@ void CScrollingOverview::installInputListeners() {
         }
         if (info.cancelled || pointerOverview() != this)
             return;
-        const auto point = g_pInputManager->getMouseCoordsInternal();
+        const auto point = Input::mgr()->getMouseCoordsInternal();
         const auto effects = processInput({.kind = EInputKind::MouseMove, .globalLogicalPoint = {point.x, point.y}});
         info.cancelled = info.cancelled || effects.consume;
     });
     mouseButtonHook = Event::bus()->m_events.input.mouse.button.listen([this](const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) {
         if (info.cancelled || pointerOverview() != this)
             return;
-        const auto point = g_pInputManager->getMouseCoordsInternal();
+        const auto point = Input::mgr()->getMouseCoordsInternal();
         const auto effects = processInput({.kind = EInputKind::MouseButton,
                                            .globalLogicalPoint = {point.x, point.y},
                                            .button = event.button,
@@ -315,7 +315,7 @@ void CScrollingOverview::installInputListeners() {
     mouseAxisHook = Event::bus()->m_events.input.mouse.axis.listen([this](const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
         if (info.cancelled || pointerOverview() != this)
             return;
-        const auto point = g_pInputManager->getMouseCoordsInternal();
+        const auto point = Input::mgr()->getMouseCoordsInternal();
         const double direction = event.relativeDirection == WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED ? -1.0 : 1.0;
         const auto effects = processInput({.kind = EInputKind::MouseAxis,
                                            .globalLogicalPoint = {point.x, point.y},
@@ -389,8 +389,8 @@ void CScrollingOverview::releaseCacheEntry(SCacheEntry& entry) {
 }
 
 void CScrollingOverview::releaseAllCaptureState() {
-    if (Render::GL::g_pHyprOpenGL)
-        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    if (Render::GL::gl())
+        Render::GL::gl()->makeEGLCurrent();
     for (auto& entry : m_cache)
         releaseCacheEntry(entry);
     m_cache.clear();
@@ -416,7 +416,7 @@ bool CScrollingOverview::sceneTopologyCurrent() const {
     if (!MON)
         return false;
 
-    const auto workspaces = State::workspaceState()->workspacesCopy();
+    const auto workspaces = State::Workspace::state()->workspacesCopy();
     const auto count = std::ranges::count_if(workspaces, [&](const auto& ws) { return ws && ws->type() != Workspace::eWorkspaceType::SPECIAL && ws->m_monitor == MON; });
     if (static_cast<size_t>(count) != m_rows.size())
         return false;
@@ -468,7 +468,7 @@ bool CScrollingOverview::refreshScene(const std::optional<SWorkspaceSnapshot>& i
     m_renderTargets.clear();
 
     std::vector<PHLWORKSPACE> workspaces;
-    for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+    for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
         if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != MON)
             continue;
         workspaces.push_back(workspace);
@@ -660,7 +660,7 @@ void CScrollingOverview::refreshCache() {
 }
 
 void CScrollingOverview::render(Render::CRenderContext& ctx) {
-    g_pHyprRenderer->addPassElement(ctx, makeUnique<COverviewPassElement>(m_monitor.lock(), m_sessionGeneration));
+    Render::renderer()->addPassElement(ctx, makeUnique<COverviewPassElement>(m_monitor.lock(), m_sessionGeneration));
 }
 
 void CScrollingOverview::damage() {
@@ -668,7 +668,7 @@ void CScrollingOverview::damage() {
     if (!MON)
         return;
     m_blockDamageReporting = true;
-    g_pHyprRenderer->damageMonitor(MON);
+    Render::renderer()->damageMonitor(MON);
     m_blockDamageReporting = false;
 }
 
@@ -723,12 +723,12 @@ void CScrollingOverview::fullRender(Render::CRenderContext& ctx) {
         switch (workspace.kind) {
             case EWorkspaceKind::Mixed:
                 if (row && row->workspacePreview && row->workspacePreview->getTexture())
-                    Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, row->workspacePreview->getTexture(), box, {.damage = &damageRegion, .a = static_cast<float>(transition.opacity), .round = 12});
+                    Render::GL::gl()->renderTextureInternal(ctx, row->workspacePreview->getTexture(), box, {.damage = &damageRegion, .a = static_cast<float>(transition.opacity), .round = 12});
                 else
-                    Render::GL::g_pHyprOpenGL->renderRect(ctx, box, applyTransitionOpacity(CHyprColor{0.14, 0.14, 0.14, 1.0}, transition), {.round = 12});
+                    Render::GL::gl()->renderRect(ctx, box, applyTransitionOpacity(CHyprColor{0.14, 0.14, 0.14, 1.0}, transition), {.round = 12});
                 break;
-            case EWorkspaceKind::Empty: Render::GL::g_pHyprOpenGL->renderRect(ctx, box, applyTransitionOpacity(CHyprColor{0.10, 0.10, 0.10, 1.0}, transition), {.round = 12}); break;
-            case EWorkspaceKind::Terminal: Render::GL::g_pHyprOpenGL->renderRect(ctx, box, applyTransitionOpacity(CHyprColor{0.08, 0.12, 0.10, 1.0}, transition), {.round = 12}); break;
+            case EWorkspaceKind::Empty: Render::GL::gl()->renderRect(ctx, box, applyTransitionOpacity(CHyprColor{0.10, 0.10, 0.10, 1.0}, transition), {.round = 12}); break;
+            case EWorkspaceKind::Terminal: Render::GL::gl()->renderRect(ctx, box, applyTransitionOpacity(CHyprColor{0.08, 0.12, 0.10, 1.0}, transition), {.round = 12}); break;
             case EWorkspaceKind::Scrolling: break;
         }
     }
@@ -744,13 +744,13 @@ void CScrollingOverview::fullRender(Render::CRenderContext& ctx) {
             continue;
         const auto entry = cacheEntry(target.workspaceID, target.targetToken);
         if (entry && entry->texture)
-            Render::GL::g_pHyprOpenGL->renderTextureInternal(ctx, entry->texture, box, {.damage = &damageRegion, .a = static_cast<float>(transition.opacity), .round = target.fullscreen ? 0 : 8});
+            Render::GL::gl()->renderTextureInternal(ctx, entry->texture, box, {.damage = &damageRegion, .a = static_cast<float>(transition.opacity), .round = target.fullscreen ? 0 : 8});
         else
-            Render::GL::g_pHyprOpenGL->renderRect(ctx, box, applyTransitionOpacity(target.pinned ? CHyprColor{0.18, 0.12, 0.12, 1.0} : CHyprColor{0.12, 0.12, 0.12, 1.0}, transition), {.round = 8});
+            Render::GL::gl()->renderRect(ctx, box, applyTransitionOpacity(target.pinned ? CHyprColor{0.18, 0.12, 0.12, 1.0} : CHyprColor{0.12, 0.12, 0.12, 1.0}, transition), {.round = 8});
         const bool hovered = m_inputState.hover.kind == EHitKind::Target && m_inputState.hover.workspaceID == target.workspaceID && m_inputState.hover.targetToken == target.targetToken;
         const bool dragging = m_inputState.mode == EInputMode::WindowDrag && m_inputState.pressed.workspaceID == target.workspaceID && m_inputState.pressed.targetToken == target.targetToken;
         if (hovered || dragging)
-            Render::GL::g_pHyprOpenGL->renderRect(ctx, box, applyTransitionOpacity(dragging ? CHyprColor{0.20, 0.48, 0.85, 0.20} : CHyprColor{0.85, 0.90, 1.0, 0.12}, transition), {.round = target.fullscreen ? 0 : 8});
+            Render::GL::gl()->renderRect(ctx, box, applyTransitionOpacity(dragging ? CHyprColor{0.20, 0.48, 0.85, 0.20} : CHyprColor{0.85, 0.90, 1.0, 0.12}, transition), {.round = target.fullscreen ? 0 : 8});
     }
 }
 
@@ -792,7 +792,7 @@ void CScrollingOverview::onSwipeUpdate(double delta) {
         return;
     m_isSwiping = true;
     m_swipeDelta = delta;
-    const double distance = std::max<Hyprlang::INT>(1, CompatHyprlandAPI::intValue("plugin:hyprexpo:gesture_distance"));
+    const double distance = std::max<Config::INTEGER>(1, CompatHyprlandAPI::intValue("plugin:hyprexpo:gesture_distance"));
     const float progress = static_cast<float>(transitionForSwipe(m_swipeClosing, m_swipeDelta, distance));
     m_transitionProgress->setCallbackOnEnd(nullptr);
     m_transitionProgress->setValueAndWarp(progress);
@@ -872,9 +872,9 @@ void CScrollingOverview::close(bool switchToSelection) {
     damage();
     if (const auto MON = m_monitor.lock())
         MON->scheduleFrame();
-    m_closeAnimationTimer = makeShared<CEventLoopTimer>(
+    m_closeAnimationTimer = makeShared<EventLoop::CEventLoopTimer>(
         std::chrono::milliseconds{50},
-        [this, monitorKey, generation](SP<CEventLoopTimer> self, void*) {
+        [this, monitorKey, generation](SP<EventLoop::CEventLoopTimer> self, void*) {
             if (overviewForSession(monitorKey, generation) != this) {
                 self->cancel();
                 return;
@@ -886,7 +886,7 @@ void CScrollingOverview::close(bool switchToSelection) {
             damage();
         },
         nullptr);
-    g_pEventLoopManager->addTimer(m_closeAnimationTimer);
+    EventLoop::mgr()->addTimer(m_closeAnimationTimer);
 }
 
 void CScrollingOverview::updateSelectionFromFocus() {
@@ -933,7 +933,7 @@ void CScrollingOverview::ensureFocusVisible() {
 bool CScrollingOverview::selectHoveredWorkspace() {
     if (m_closing || m_closeCommitted)
         return false;
-    const auto point = g_pInputManager->getMouseCoordsInternal();
+    const auto point = Input::mgr()->getMouseCoordsInternal();
     const auto context = inputContext();
     const auto local = monitorLocalPoint({point.x, point.y}, context.monitor);
     if (!local)

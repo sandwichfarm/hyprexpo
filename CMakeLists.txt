@@ -31,6 +31,8 @@ set(HYPREXPO_SRC
 )
 
 add_library(hyprexpo SHARED ${HYPREXPO_SRC})
+# Hyprland's headers use C++26; the standalone tests stay on C++23.
+set_target_properties(hyprexpo PROPERTIES CXX_STANDARD 26)
 
 # An unspecified configuration otherwise leaves synchronous image filtering at
 # -O0. Keep explicit configurations (including Debug) and test assertions intact.

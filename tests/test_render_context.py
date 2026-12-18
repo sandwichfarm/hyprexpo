@@ -102,7 +102,9 @@ struct Pass {
 };
 struct Context { Pass m_pass; Pass* m_currentPass = nullptr; };
 struct Renderer { Context ctx; Context& context() { return ctx; } };
-static auto g_pHyprRenderer = std::make_unique<Renderer>();
+namespace Render {
+    static std::unique_ptr<Renderer>& renderer() { static auto instance = std::make_unique<Renderer>(); return instance; }
+}
 static void disableExpoGestureRegistration() { disabled = true; }
 static void destroyAllOverviews() { assert(disabled); destroyed = true; }
 static void clearOverviewBackgroundCache() { assert(destroyed); backgroundsCleared = true; }
@@ -117,19 +119,19 @@ static void resetDispatcherRuntime() { assert(reloaded); }
         checks = r'''
 int main() {
     Pass redirected;
-    g_pHyprRenderer->ctx.m_currentPass = &redirected;
+    Render::renderer()->ctx.m_currentPass = &redirected;
     PLUGIN_EXIT();
-    assert(g_pHyprRenderer->ctx.m_pass.elements == std::vector<std::string>{"native"});
+    assert(Render::renderer()->ctx.m_pass.elements == std::vector<std::string>{"native"});
     assert(redirected.elements == std::vector<std::string>{"native"});
     assert(redirected.removals == 1);
     reloaded = false;
-    g_pHyprRenderer->ctx.m_currentPass = &g_pHyprRenderer->ctx.m_pass;
+    Render::renderer()->ctx.m_currentPass = &Render::renderer()->ctx.m_pass;
     PLUGIN_EXIT();
-    assert(g_pHyprRenderer->ctx.m_pass.removals == 2);
+    assert(Render::renderer()->ctx.m_pass.removals == 2);
     reloaded = false;
-    g_pHyprRenderer->ctx.m_currentPass = nullptr;
+    Render::renderer()->ctx.m_currentPass = nullptr;
     PLUGIN_EXIT();
-    assert(g_pHyprRenderer->ctx.m_pass.removals == 3);
+    assert(Render::renderer()->ctx.m_pass.removals == 3);
     assert(iconCacheClears == 3);
 }
 '''

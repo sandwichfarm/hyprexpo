@@ -9,10 +9,10 @@
 #include <hyprland/src/layout/algorithm/Algorithm.hpp>
 #include <hyprland/src/layout/algorithm/tiled/scrolling/ScrollingAlgorithm.hpp>
 #include <hyprland/src/layout/supplementary/WorkspaceAlgoMatcher.hpp>
-#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/render/Renderer.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -658,7 +658,7 @@ class CNativeMutationOperations final : public IMutationOperations {
         m_native.erase(plan.request.destinationWorkspaceID);
         m_destinationWorkspace.reset();
         m_createdDestination.reset();
-        for (const auto& workspace : State::workspaceState()->workspacesCopy())
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy())
             if (workspaceHasID(workspace, createdID))
                 throw std::runtime_error("terminal rollback created workspace was not released");
     }
@@ -824,7 +824,7 @@ SMutationResult moveScrollingTarget(const PHLWORKSPACE& sourceWorkspace, const P
         PHLWORKSPACE resolvedDestination = destinationWorkspace;
         if (request.kind == EDropKind::TerminalWorkspace) {
             std::vector<int64_t> workspaceIDs;
-            for (const auto& workspace : State::workspaceState()->workspacesCopy())
+            for (const auto& workspace : State::Workspace::state()->workspacesCopy())
                 if (workspace && workspace->type() != Workspace::eWorkspaceType::SPECIAL)
                     workspaceIDs.push_back(workspaceID(workspace));
             request.destinationWorkspaceID = nextUnusedOrdinaryWorkspaceID(workspaceIDs);
@@ -854,7 +854,7 @@ SMutationResult moveScrollingTarget(const PHLWORKSPACE& sourceWorkspace, const P
                 result.violatedInvariantIDs = verified;
         }
         if (const auto monitor = sourceWorkspace->m_monitor.lock())
-            g_pHyprRenderer->damageMonitor(monitor);
+            Render::renderer()->damageMonitor(monitor);
         return result;
     } catch (const std::exception& error) {
         return failureResult(EMutationOutcome::RollbackFailed, error.what(), {"native.exception-boundary"});
@@ -870,7 +870,7 @@ std::expected<SMutationResult, std::string> runNativeMutationTest(const std::str
 
     PHLWORKSPACE sourceWorkspace;
     PHLWORKSPACE destinationWorkspace;
-    for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+    for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
         if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL)
             continue;
         if (workspaceHasID(workspace, parsed.sourceWorkspaceID))

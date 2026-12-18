@@ -62,7 +62,9 @@ if not lua_dep.found()
   error('Lua 5.5 development files are required for Hyprland 0.57; tried pkg-config modules: ' + ', '.join(lua_candidates))
 endif
 
+# Hyprland's headers use C++26; the standalone tests stay on C++23.
 shared_module(meson.project_name(), src,
+  cpp_args: cpp_compiler.get_supported_arguments('-std=c++2c'),
   dependencies: [
     dependency('hyprland'),
     dependency('hyprgraphics'),

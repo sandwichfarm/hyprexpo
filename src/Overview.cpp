@@ -24,14 +24,14 @@
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/animation/WorkspaceAnimationController.hpp>
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
 #include <hyprland/src/helpers/varlist/VarList.hpp>
 #include <hyprland/src/helpers/Format.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/state/workspace/State.hpp>
 #include <drm_fourcc.h>
 #undef private
 #undef protected
@@ -325,13 +325,13 @@ SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprCol
     pango_layout_set_text(layout, text.c_str(), -1);
 
     // font options from config
-    auto* const PFONTFAM = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_family")->getDataStaticPtr();
-    auto* const PFONTB   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_bold")->getDataStaticPtr();
-    auto* const PFONTI   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_italic")->getDataStaticPtr();
-    auto* const PTUNDER  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_text_underline")->getDataStaticPtr();
-    auto* const PTSTRIKE = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_text_strikethrough")->getDataStaticPtr();
+    auto* const PFONTFAM = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_family")->getDataStaticPtr();
+    auto* const PFONTB   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_bold")->getDataStaticPtr();
+    auto* const PFONTI   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_font_italic")->getDataStaticPtr();
+    auto* const PTUNDER  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_text_underline")->getDataStaticPtr();
+    auto* const PTSTRIKE = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_text_strikethrough")->getDataStaticPtr();
 
-    PangoFontDescription* fontDesc = pango_font_description_from_string(*PFONTFAM);
+    PangoFontDescription* fontDesc = pango_font_description_from_string(PFONTFAM->c_str());
     pango_font_description_set_size(fontDesc, fontSize * scale * PANGO_SCALE);
     pango_font_description_set_weight(fontDesc, **PFONTB ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_font_description_set_style(fontDesc, **PFONTI ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
@@ -363,8 +363,8 @@ SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprCol
     const int    inkH   = std::max(0, ink_rect.height / PANGO_SCALE);
     const int    inkX   = ink_rect.x / PANGO_SCALE; // can be negative
     const int    inkY   = ink_rect.y / PANGO_SCALE; // can be negative
-    auto* const* PCENTERADJX = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_x")->getDataStaticPtr();
-    auto* const* PCENTERADJY = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_y")->getDataStaticPtr();
+    auto* const* PCENTERADJX = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_x")->getDataStaticPtr();
+    auto* const* PCENTERADJY = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:label_center_adjust_y")->getDataStaticPtr();
     const double xOffset = (bufferSize.x - inkW) / 2.0 - inkX + **PCENTERADJX;
     const double yOffset = (bufferSize.y - inkH) / 2.0 - inkY + **PCENTERADJY;
 
@@ -374,7 +374,7 @@ SP<Render::ITexture> renderNumberTexture(const std::string& text, const CHyprCol
 
     cairo_surface_flush(CAIROSURFACE);
 
-    auto tex = g_pHyprRenderer->createTexture(CAIROSURFACE);
+    auto tex = Render::renderer()->createTexture(CAIROSURFACE);
     if (tex) {
         tex->setTexParameter(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         tex->setTexParameter(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -428,7 +428,7 @@ void restoreWorkspacePreviewState(const PHLWORKSPACE& workspace, const SWorkspac
 std::vector<std::pair<PHLWORKSPACE, SWorkspacePreviewState>> applyExclusiveWorkspacePreviewState(const PHLWORKSPACE& targetWorkspace) {
     std::vector<std::pair<PHLWORKSPACE, SWorkspacePreviewState>> states;
 
-    for (const auto& workspaceRef : State::workspaceState()->workspaces()) {
+    for (const auto& workspaceRef : State::Workspace::state()->workspaces()) {
         const auto workspace = workspaceRef.lock();
         if (!workspace)
             continue;
@@ -473,7 +473,7 @@ void normalizeMonitorWorkspaceRenderState(PHLMONITOR monitor) {
     if (!monitor || !monitor->m_activeWorkspace)
         return;
 
-    for (const auto& workspaceRef : State::workspaceState()->workspaces()) {
+    for (const auto& workspaceRef : State::Workspace::state()->workspaces()) {
         const auto workspace = workspaceRef.lock();
         if (!workspace || workspace->m_monitor != monitor || workspace->type() == Workspace::eWorkspaceType::SPECIAL)
             continue;
@@ -499,7 +499,7 @@ void normalizeMonitorWorkspaceRenderState(PHLMONITOR monitor) {
 }
 
 bool showPinnedWindowsInPreview() {
-    auto* const* PSHOWPINNED = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_pinned_windows")->getDataStaticPtr();
+    auto* const* PSHOWPINNED = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_pinned_windows")->getDataStaticPtr();
     return **PSHOWPINNED != 0;
 }
 
@@ -628,8 +628,8 @@ PHLWORKSPACE activateWorkspaceForPreview(PHLMONITOR monitor, const PHLWORKSPACE&
         return previousWorkspace;
 
     monitor->m_activeWorkspace = workspace;
-    if (g_layoutManager)
-        g_layoutManager->recalculateMonitor(monitor);
+    if (Layout::mgr())
+        Layout::mgr()->recalculateMonitor(monitor);
     recalculateWorkspaceLayout(workspace);
 
     return previousWorkspace;
@@ -640,8 +640,8 @@ void restoreActiveWorkspaceAfterPreview(PHLMONITOR monitor, const PHLWORKSPACE& 
         return;
 
     monitor->m_activeWorkspace = workspace;
-    if (g_layoutManager)
-        g_layoutManager->recalculateMonitor(monitor);
+    if (Layout::mgr())
+        Layout::mgr()->recalculateMonitor(monitor);
     recalculateWorkspaceLayout(workspace);
 }
 
@@ -736,7 +736,7 @@ IOverviewSession* pointerOverview() {
         if (session && session->ownsPointerInput())
             return session.get();
     }
-    return overviewForGlobalPoint(g_pInputManager->getMouseCoordsInternal());
+    return overviewForGlobalPoint(Input::mgr()->getMouseCoordsInternal());
 }
 
 bool COverview::ownsPointerInput() const {
@@ -776,7 +776,7 @@ IOverviewSession* activeOverview() {
     if (auto* const FOCUSED = FOCUS ? overviewForMonitor(FOCUS->monitor()) : nullptr)
         return FOCUSED;
 
-    if (auto* const HOVERED = overviewForMonitor(State::monitorState()->query().vec(g_pInputManager->getMouseCoordsInternal()).run()))
+    if (auto* const HOVERED = overviewForMonitor(State::monitorState()->query().vec(Input::mgr()->getMouseCoordsInternal()).run()))
         return HOVERED;
 
     const auto FIRST = std::find_if(g_overviews.begin(), g_overviews.end(), [](const auto& entry) { return static_cast<bool>(entry); });
@@ -895,7 +895,7 @@ void resetOverviewDrag(Hyprexpo::EOverviewDragEventType type, uint64_t monitorKe
     g_overviewDrag.pressGlobal = {};
     g_overviewDrag.pointerGlobal = {};
     g_overviewDrag.grabOffset  = {};
-    Pointer::Cursor::overrideController->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    Pointer::Cursor::overrideController()->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
 
     for (const auto key : transition.cleanupMonitorKeys) {
         auto* const OV = overviewForMonitorKey(key);
@@ -903,7 +903,7 @@ void resetOverviewDrag(Hyprexpo::EOverviewDragEventType type, uint64_t monitorKe
             continue;
         OV->damage();
         if (const auto MON = OV->monitor())
-            g_pHyprRenderer->damageMonitor(MON);
+            Render::renderer()->damageMonitor(MON);
     }
 }
 
@@ -962,12 +962,12 @@ void removeOverview(WP<Hyprutils::Animation::CBaseAnimatedVariable> thisptr) {
 
     // Force one normal compositor frame after the overview pass is removed.
     // Idle/empty workspaces may not produce their own damage immediately.
-    g_pHyprRenderer->damageMonitor(MON);
+    Render::renderer()->damageMonitor(MON);
     MON->scheduleFrame();
 }
 
 static bool shouldShowCursorDuringOverview() {
-    auto* const* PSHOWCURSOR = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_cursor")->getDataStaticPtr();
+    auto* const* PSHOWCURSOR = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_cursor")->getDataStaticPtr();
     return **PSHOWCURSOR;
 }
 
@@ -975,11 +975,11 @@ static void ensureOverviewCursorVisible(bool forceOverviewShape = false, bool re
     if (!shouldShowCursorDuringOverview())
         return;
 
-    g_pHyprRenderer->setCursorHidden(false);
+    Render::renderer()->setCursorHidden(false);
     if (forceOverviewShape)
-        Pointer::Cursor::overrideController->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+        Pointer::Cursor::overrideController()->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     if (refreshPosition)
-        g_pInputManager->simulateMouseMovement();
+        Input::mgr()->simulateMouseMovement();
 }
 
 WORKSPACEID workspaceIDForMonitor(const PHLMONITOR& monitor, const std::string& selector) {
@@ -990,7 +990,7 @@ WORKSPACEID nextEmptyWorkspaceIDForMonitor(const PHLMONITOR& monitor) {
     if (!monitor)
         return WORKSPACE_INVALID;
 
-    const auto workspaces = State::workspaceState()->workspacesCopy();
+    const auto workspaces = State::Workspace::state()->workspacesCopy();
     // Unlike emptynm, r+ excludes existing foreign-owned workspaces as well as
     // foreign bindings. At most workspaces.size() candidates can be occupied.
     for (size_t step = 1; step <= workspaces.size() + 1; ++step) {
@@ -1009,7 +1009,7 @@ WORKSPACEID nextEmptyWorkspaceIDForMonitor(const PHLMONITOR& monitor) {
 
 // Returns pair of {isCenter, startWorkspaceID} for the requested monitor.
 static std::pair<bool, int> getWorkspaceMethodForMonitor(PHLMONITOR monitor) {
-    auto const* PMETHOD = (Hyprlang::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:workspace_method")->getDataStaticPtr();
+    auto const* PMETHOD = (Config::STRING const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:workspace_method")->getDataStaticPtr();
 
     const std::string monitorName = monitor->m_name;
     const std::string configStr = std::string{*PMETHOD};
@@ -1017,7 +1017,7 @@ static std::pair<bool, int> getWorkspaceMethodForMonitor(PHLMONITOR monitor) {
 
     int methodStartID = activeWorkspaceID(monitor);
     if (!parsed.valid) {
-        Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid workspace_method for monitor {}: {} ({})", monitorName, configStr, parsed.error);
+        Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] invalid workspace_method for monitor {}: {} ({})", monitorName, configStr, parsed.error);
         return {true, methodStartID};
     }
 
@@ -1040,9 +1040,9 @@ double COverview::currentOuterInset() const {
     if (!MON)
         return 0.0;
 
-    auto* const* PGAPSO = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:gaps_out")->getDataStaticPtr();
+    auto* const* PGAPSO = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:gaps_out")->getDataStaticPtr();
     const double        percent = closing ? (1.0 - size->getPercent()) : size->getPercent();
-    return std::max<Hyprlang::INT>(0, **PGAPSO) * percent;
+    return std::max<Config::INTEGER>(0, **PGAPSO) * percent;
 }
 
 Hyprexpo::STileLayout COverview::tileLayoutForIndex(int id, const Vector2D& totalSize, double gap, double outerInset, bool centerPartialRows) const {
@@ -1085,9 +1085,9 @@ COverview::~COverview() {
         redrawSettleTimer->cancel();
         redrawSettleTimer.reset();
     }
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     images.clear(); // otherwise we get a vram leak
-    Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    Pointer::Cursor::overrideController()->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
     ensureOverviewCursorVisible(false, true);
     if (const auto MON = pMonitor.lock()) {
         normalizeMonitorWorkspaceRenderState(MON);
@@ -1100,23 +1100,23 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
     const auto PMONITOR = monitor_;
     pMonitor            = PMONITOR;
 
-    auto* const* PCOLUMNS  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:columns")->getDataStaticPtr();
-    auto* const* PROWS     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:rows")->getDataStaticPtr();
-    auto* const* PGAPS     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:gaps_in")->getDataStaticPtr();
-    auto* const* PCOL      = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:bg_col")->getDataStaticPtr();
-    auto* const* PSKIP     = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:skip_empty")->getDataStaticPtr();
-    auto* const* PMAXWS    = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:max_workspace")->getDataStaticPtr();
-    auto* const* PSHOWNUM  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_workspace_numbers")->getDataStaticPtr();
-    auto* const* PDYNAMIC  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:dynamic_grid")->getDataStaticPtr();
-    auto* const* PFILLGAPS = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:fill_gaps")->getDataStaticPtr();
-    auto* const* PMRUSORT  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:mru_sort")->getDataStaticPtr();
-    auto* const* PSHNAMES  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_workspace_names")->getDataStaticPtr();
-    auto* const* PANIMATE  = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:animate_entry")->getDataStaticPtr();
-    auto* const* PWALLBG   = (Hyprlang::INT* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:wallpaper_bg")->getDataStaticPtr();
+    auto* const* PCOLUMNS  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:columns")->getDataStaticPtr();
+    auto* const* PROWS     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:rows")->getDataStaticPtr();
+    auto* const* PGAPS     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:gaps_in")->getDataStaticPtr();
+    auto* const* PCOL      = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:bg_col")->getDataStaticPtr();
+    auto* const* PSKIP     = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:skip_empty")->getDataStaticPtr();
+    auto* const* PMAXWS    = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:max_workspace")->getDataStaticPtr();
+    auto* const* PSHOWNUM  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_workspace_numbers")->getDataStaticPtr();
+    auto* const* PDYNAMIC  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:dynamic_grid")->getDataStaticPtr();
+    auto* const* PFILLGAPS = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:fill_gaps")->getDataStaticPtr();
+    auto* const* PMRUSORT  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:mru_sort")->getDataStaticPtr();
+    auto* const* PSHNAMES  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:show_workspace_names")->getDataStaticPtr();
+    auto* const* PANIMATE  = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:animate_entry")->getDataStaticPtr();
+    auto* const* PWALLBG   = (Config::INTEGER* const*)HyprlandAPI::getConfigValue(PHANDLE, "plugin:hyprexpo:wallpaper_bg")->getDataStaticPtr();
 
     createdAt            = std::chrono::steady_clock::now();
     gridShape            = Hyprexpo::computeFixedGridShape(**PCOLUMNS, **PROWS);
-    GAP_WIDTH            = std::max<Hyprlang::INT>(0, **PGAPS);
+    GAP_WIDTH            = std::max<Config::INTEGER>(0, **PGAPS);
     BG_COLOR             = **PCOL;
     showWorkspaceNumbers = **PSHOWNUM;
     showWorkspaceNames   = **PSHNAMES;
@@ -1129,7 +1129,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     // r includes empty workspaces; m skips over them
     const bool    skipEmpty    = **PSKIP;
-    const int64_t maxWorkspace = std::max<Hyprlang::INT>(0, **PMAXWS);
+    const int64_t maxWorkspace = std::max<Config::INTEGER>(0, **PMAXWS);
     std::string   selector     = skipEmpty ? "m" : "r";
     emptyTilesSelectable = skipEmpty;
     crossMonitor = HyprlandAPI::intValue("plugin:hyprexpo:cross_monitor") && !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0;
@@ -1146,7 +1146,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
     const bool anchorSelector = !dynamicGrid && !crossMonitor && (!methodCenter || (!skipEmpty && maxWorkspace > 0 && methodStartID != workspaceID(startedOn)));
     if (anchorSelector) {
         PHLWORKSPACE PWORKSPACESTART;
-        for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(workspace, methodStartID)) {
                 PWORKSPACESTART = workspace;
                 break;
@@ -1170,7 +1170,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         std::optional<int64_t> lowestExistingID;
         std::optional<int64_t> highestExistingID;
         if (!skipEmpty) {
-            for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+            for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
                 if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != PMONITOR)
                     continue;
 
@@ -1282,7 +1282,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         const auto MON = pMonitor.lock();
         const int64_t currentWorkspaceID = startedOn ? workspaceID(startedOn) : activeWorkspaceID(MON);
 
-        for (const auto& workspace : State::workspaceState()->workspacesCopy()) {
+        for (const auto& workspace : State::Workspace::state()->workspacesCopy()) {
             if (!workspace || workspace->type() == Workspace::eWorkspaceType::SPECIAL || workspace->m_monitor != MON || !Hyprexpo::includeInDynamicGrid(workspaceID(workspace), workspace->getWindowCount(), skipEmpty))
                 continue;
 
@@ -1299,11 +1299,11 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
             visibleWorkspaceIDs = *expandedWorkspaceIDs;
         else {
             visibleWorkspaceIDs = *Hyprexpo::expandDynamicWorkspaceIDs(visibleWorkspaceIDs, false, HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
-            Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] fill_gaps range exceeds {} tiles; using sparse workspace IDs", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
+            Log::logger()->log(Log::ERR, Log::logFnName(), "[hyprexpo] fill_gaps range exceeds {} tiles; using sparse workspace IDs", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
         }
 
         if (visibleWorkspaceIDs.size() > HyprexpoConfig::DYNAMIC_GRID_MAX_TILES) {
-            Log::logger->log(Log::WARN, Log::logFnName(), "[hyprexpo] dynamic grid limited to {} of {} workspaces", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES,
+            Log::logger()->log(Log::WARN, Log::logFnName(), "[hyprexpo] dynamic grid limited to {} of {} workspaces", HyprexpoConfig::DYNAMIC_GRID_MAX_TILES,
                              visibleWorkspaceIDs.size());
             visibleWorkspaceIDs = Hyprexpo::clampDynamicWorkspaceIDs(std::move(visibleWorkspaceIDs), currentWorkspaceID, HyprexpoConfig::DYNAMIC_GRID_MAX_TILES);
         }
@@ -1323,7 +1323,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
             images[i].workspaceID = visibleWorkspaceIDs[i];
     }
 
-    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
 
     const auto tileSize = Hyprexpo::aspectCorrectTileSize(pMonitor->m_size.x, pMonitor->m_size.y, gridShape.cols, gridShape.rows, 0.0);
     CBox       monbox{0, 0, tileSize.w * 2, tileSize.h * 2};
@@ -1341,7 +1341,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         COverview::SWorkspaceImage& image = images[i];
 
         PHLWORKSPACE PWORKSPACE;
-        for (const auto& w : State::workspaceState()->workspacesCopy()) {
+        for (const auto& w : State::Workspace::state()->workspacesCopy()) {
             if (workspaceHasID(w, image.workspaceID)) {
                 PWORKSPACE = w;
                 break;
@@ -1389,7 +1389,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     ensureOverviewCursorVisible(true, true);
 
-    lastMousePosLocal = g_pInputManager->getMouseCoordsInternal() - pMonitor->m_position;
+    lastMousePosLocal = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
     updateHoveredFromMouse();
     kbFocusID = openedID;
 
@@ -1397,7 +1397,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         if (closing)
             return;
 
-        const Vector2D GLOBAL = g_pInputManager->getMouseCoordsInternal();
+        const Vector2D GLOBAL = Input::mgr()->getMouseCoordsInternal();
         for (const auto& session : g_overviews) {
             auto* const OV = dynamic_cast<COverview*>(session.get());
             if (!OV)
@@ -1425,7 +1425,7 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         if (!dynamic_cast<COverview*>(pointerOverview()))
             return;
 
-        const Vector2D GLOBAL = g_pInputManager->getMouseCoordsInternal();
+        const Vector2D GLOBAL = Input::mgr()->getMouseCoordsInternal();
         auto* const    TARGET = gridOverviewForGlobalPoint(GLOBAL);
         auto* const    SOURCE = gridOverviewForMonitorKey(g_overviewDrag.state.sourceMonitorKey);
         if (!TARGET && !SOURCE)
