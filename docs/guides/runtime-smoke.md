@@ -85,6 +85,16 @@ Nested test binds:
 The public site and docs should not claim full release readiness until this runtime smoke gate has been completed for the intended release artifact.
 :::
 
+## Solitary fullscreen client
+
+1. With direct scanout disabled, fullscreen an opaque video or game on a
+   monitor with multiple workspaces. Wait for overlays to fade and confirm
+   the monitor has a nonzero `solitary` value in `hyprctl -j monitors`.
+2. Open the overview on that monitor. Verify the workspace grid is visible
+   and the fullscreen client appears inside its tile.
+3. Cancel the overview. Verify the client is still fullscreen and becomes
+   solitary again once the closing animation finishes.
+
 ## Cross-monitor fixed-grid acceptance
 
 Launch an isolated two-output session with

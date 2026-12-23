@@ -132,6 +132,12 @@ int main() {
     expect(mainSource.find("_ZN8CMonitor9addDamageERKN9Hyprutils4Math4CBoxE") == std::string::npos,
            "damage hook no longer uses the pre-0.56 monitor symbol");
 
+    const auto renderListener = extractFunction(mainSource, "m_events.render.pre.listen(");
+    const auto solitaryReset = renderListener.find("m_solitaryClient.reset()");
+    expect(solitaryReset != std::string::npos && renderListener.find("onPreRender()") < solitaryReset &&
+               renderListener.find("shouldRenderOverviewForMonitor(pMonitor)") < solitaryReset,
+           "only bypass solitary fullscreen rendering for a monitor still showing the overview after pre-render");
+
     const auto configSource = readFile("src/PluginConfig.cpp");
     expect(configSource.find("plugin:hyprexpo:drag_drop_enable") != std::string::npos,
            "drag/drop enable configuration is registered");

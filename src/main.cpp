@@ -4,6 +4,7 @@
 #include <hyprland/src/config/ConfigManager.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
+#include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 
@@ -137,6 +138,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     static auto P = Event::bus()->m_events.render.pre.listen([](PHLMONITOR pMonitor) {
         if (auto* const OV = overviewForMonitor(pMonitor))
             OV->onPreRender();
+
+        // A solitary fullscreen client bypasses renderWorkspace, including our hook.
+        // onPreRender can close the session, so look it up again for this frame.
+        if (auto* const OV = overviewForMonitor(pMonitor); OV && !isRenderingOverview() && !Hyprexpo::Capture::isCapturingWorkspacePreview() &&
+            !OV->blocksOverviewRendering() && OV->shouldRenderOverviewForMonitor(pMonitor))
+            pMonitor->m_solitaryClient.reset();
     });
 
     static auto PMONITORREMOVED = Event::bus()->m_events.monitor.removed.listen([](PHLMONITOR monitor) {
