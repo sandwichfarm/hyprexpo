@@ -95,6 +95,20 @@ The public site and docs should not claim full release readiness until this runt
 3. Cancel the overview. Verify the client is still fullscreen and becomes
    solitary again once the closing animation finishes.
 
+## Fullscreen game input
+
+1. Open the grid from a fullscreen game that locks the pointer for camera
+   control. Move across several tiles. The pointer and tile highlight should
+   move freely while the camera stays still.
+2. Cancel and confirm that the game regains camera control. Repeat from a
+   game menu with hoverable items. Moving across tiles should leave the
+   menu selection unchanged.
+3. Select a different workspace and check that the pointer works there.
+   Return to the game and check that it can lock the pointer again.
+4. With two outputs, move from a monitor without an overview back into the
+   grid. Check that hovering tiles does not control the game. With overviews
+   on both outputs, closing one should leave the other usable.
+
 ## Cross-monitor fixed-grid acceptance
 
 Launch an isolated two-output session with

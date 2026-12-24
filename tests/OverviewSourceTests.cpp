@@ -329,6 +329,14 @@ int main() {
            "central reset always supplies current registry liveness when a monitor weak reference has expired");
     const auto destroyOne = extractFunction(source, "void destroyOverview(IOverviewSession* overview) {");
     const auto destroyAll = extractFunction(source, "void destroyAllOverviews() {");
+    const auto openSession = extractFunction(source, "IOverviewSession* createOverview(");
+    expectOrder(openSession, "std::make_unique<OverviewPointerGuard>()", "createOverviewSession(",
+                "suspend game pointer constraints before opening the first overview");
+    expectOrder(openSession, "g_overviews.push_back(", "OverviewPointerGuard::isolatePointer()",
+                "clear client pointer focus after registering the overview under the cursor");
+    expectAbsent(source, "ensureOverviewCursorVisible(true, true)", "opening the grid must not simulate mouse motion into the game");
+    expectOrder(destroyOne, "OWNER.reset();", "overviewPointerGuard.reset();", "release the pointer after single-session teardown");
+    expectOrder(destroyAll, "OWNERS.clear();", "overviewPointerGuard.reset();", "release the pointer after all session destructors run");
     const auto moveOwnerPos   = destroyOne.find("auto OWNER = std::move(*IT);");
     const auto eraseSlotPos   = destroyOne.find("g_overviews.erase(IT);");
     const auto destroyOwnerPos = destroyOne.find("OWNER.reset();");

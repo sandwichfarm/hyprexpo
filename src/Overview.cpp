@@ -26,7 +26,9 @@
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/managers/SeatManager.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/managers/input/PointerConstraintController.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
 #include <hyprland/src/helpers/varlist/VarList.hpp>
 #include <hyprland/src/helpers/Format.hpp>
@@ -743,6 +745,26 @@ bool COverview::ownsPointerInput() const {
     return g_overviewDrag.state.active && g_overviewDrag.state.sourceMonitorKey == overviewMonitorKey(monitor());
 }
 
+// Pointer constraints belong to the seat, so all monitors share one suspension.
+class OverviewPointerGuard {
+    Hyprutils::Utils::CScopeGuard suspension = g_pInputManager->pointerConstraints().suspend();
+
+  public:
+    static void isolatePointer() {
+        // Relative motion is sent to the focused client before mouse.move can cancel it.
+        if (g_pSeatManager->m_state.pointerFocus)
+            g_pSeatManager->setPointerFocus(nullptr, {});
+    }
+
+    ~OverviewPointerGuard() {
+        // Hit-test the destination before Hyprland rearms the constraint.
+        if (g_pInputManager && g_pSeatManager && !g_pSeatManager->m_state.pointerFocus)
+            g_pInputManager->refocusPointer();
+    }
+};
+
+static std::unique_ptr<OverviewPointerGuard> overviewPointerGuard;
+
 IOverviewSession* createOverview(const PHLMONITOR& monitor, bool swipe) {
     if (!monitor || !monitor->m_activeWorkspace)
         return nullptr;
@@ -750,10 +772,15 @@ IOverviewSession* createOverview(const PHLMONITOR& monitor, bool swipe) {
     if (overviewForMonitor(monitor))
         return nullptr;
 
+    auto pendingGuard = overviewPointerGuard ? nullptr : std::make_unique<OverviewPointerGuard>();
     auto session = createOverviewSession(monitor->m_activeWorkspace, monitor, swipe);
     if (!session)
         return nullptr;
     g_overviews.push_back(std::move(session));
+    if (pendingGuard)
+        overviewPointerGuard = std::move(pendingGuard);
+    if (pointerOverview())
+        OverviewPointerGuard::isolatePointer();
     return g_overviews.back().get();
 }
 
@@ -936,6 +963,8 @@ void destroyOverview(IOverviewSession* overview) {
     g_overviews.erase(IT);
     OWNER->prepareForTeardown();
     OWNER.reset();
+    if (g_overviews.empty())
+        overviewPointerGuard.reset();
 }
 
 void destroyAllOverviews() {
@@ -947,6 +976,8 @@ void destroyAllOverviews() {
     for (const auto& owner : OWNERS)
         owner->prepareForTeardown();
     OWNERS.clear();
+    if (g_overviews.empty())
+        overviewPointerGuard.reset();
 }
 
 void removeOverview(WP<Hyprutils::Animation::CBaseAnimatedVariable> thisptr) {
@@ -1387,7 +1418,8 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
 
     openedID = currentid;
 
-    ensureOverviewCursorVisible(true, true);
+    // A synthetic move here would refocus the game before the input hooks exist.
+    ensureOverviewCursorVisible(true);
 
     lastMousePosLocal = g_pInputManager->getMouseCoordsInternal() - pMonitor->m_position;
     updateHoveredFromMouse();
@@ -1412,6 +1444,8 @@ COverview::COverview(PHLWORKSPACE startedOn_, PHLMONITOR monitor_, bool swipe_, 
         if (info.cancelled || !dynamic_cast<COverview*>(pointerOverview()))
             return;
         info.cancelled = true;
+        // The pointer may have returned from a monitor without an overview.
+        OverviewPointerGuard::isolatePointer();
         ensureOverviewCursorVisible();
 
         if (auto* const SOURCE = gridOverviewForMonitorKey(g_overviewDrag.state.sourceMonitorKey))
