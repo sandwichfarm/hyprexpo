@@ -60,6 +60,17 @@ hl.plugin.hyprexpo.gesture({ fingers = 4, direction = "up", action = "expo" })
 
 Gesture lines that cannot be parsed are commented with a manual-migration TODO instead of being deleted.
 
+## Fullscreen Games
+
+No binding changes are required. The overview temporarily suspends pointer
+constraints until the last overview closes. Selecting a different workspace
+from fullscreen clears the game's cached cursor. The default arrow is used
+until the destination supplies a cursor. Cancelling keeps the game's cursor.
+
+If you use a native scrolling layout and want workspace tiles, set
+`overview_mode = grid`. The default `show_cursor = 1` shows the pointer.
+Setting it to `0` disables forced cursor visibility without changing input handling.
+
 ## Dynamic Grids and Empty Workspaces
 
 Dynamic grids (`dynamic_grid = 1`) now honor `skip_empty`. They previously hid empty workspaces regardless of that setting. Because `skip_empty` defaults to `0`, existing empty workspaces on the current monitor appear after upgrading. To keep the previous behavior, set:

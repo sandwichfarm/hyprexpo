@@ -85,39 +85,52 @@ Nested test binds:
 The public site and docs should not claim full release readiness until this runtime smoke gate has been completed for the intended release artifact.
 :::
 
-## Solitary fullscreen client
-
-1. With direct scanout disabled, fullscreen an opaque video or game on a
-   monitor with multiple workspaces. Wait for overlays to fade and confirm
-   the monitor has a nonzero `solitary` value in `hyprctl -j monitors`.
-2. Open the overview on that monitor. Verify the workspace grid is visible
-   and the fullscreen client appears inside its tile.
-3. Cancel the overview. Verify the client is still fullscreen and becomes
-   solitary again once the closing animation finishes.
-
 ## Fullscreen game input
 
-1. Open the grid from a fullscreen game that locks the pointer for camera
-   control. Move across several tiles. The pointer and tile highlight should
-   move freely while the camera stays still.
-2. Cancel and confirm that the game regains camera control. Repeat from a
-   game menu with hoverable items. Moving across tiles should leave the
-   menu selection unchanged.
-3. Select a different workspace and check that the pointer works there.
-   Return to the game and check that it can lock the pointer again.
-4. With two outputs, move from a monitor without an overview back into the
-   grid. Check that hovering tiles does not control the game. With overviews
-   on both outputs, closing one should leave the other usable.
+Use `overview_mode = grid`, `show_cursor = 1`, `dynamic_grid = 0`,
+`columns = 2`, `rows = 2`, and `skip_empty = 0`. Put the game and a second
+client on separate selectable tiles. Use `toggle` on the game monitor unless
+a step specifies otherwise. If a prerequisite is missing, record that case
+as untested.
+
+### Solitary fullscreen rendering
+
+1. Set Hyprland's `render:direct_scanout = 0`. Use an opaque fullscreen video
+   or game and wait for overlays to fade. Confirm the source monitor has a
+   nonzero `solitary` value in `hyprctl -j monitors` before opening the grid.
+2. Open the grid. Check that the fullscreen client occupies one tile and
+   the monitor's `solitary` value clears. Cancel with Escape. Confirm the
+   client stayed fullscreen and becomes solitary again after the animation.
+3. Repeat with a windowed client. Confirm the grid and cancel still work.
+
+### Pointer ownership
+
+1. Before opening the grid, verify that mouse movement turns the camera in
+   a game that locks the pointer. Open the grid and move across several tiles.
+   The hover highlight should move while the camera stays still. Cancel and
+   confirm that mouse movement turns the camera again.
+2. Repeat with a game menu. First verify its selection follows the pointer
+   in normal play. While hovering grid tiles, check that the selection
+   inside the preview stays fixed. Select another workspace and verify the
+   pointer works there.
+3. On two outputs, move to the output without a grid and back. Verify grid
+   hover works again without moving the game menu. Then cancel, use
+   `toggle all`, and verify both grids are visible. In a disposable nested
+   session, remove one output while the grids are open. Verify the remaining
+   grid still accepts pointer input and cancelling restores normal control.
 
 ### Cursor after leaving a fullscreen game
 
-1. Use a fullscreen client with a distinctive custom cursor. Open the grid
-   and cancel with Escape. The original cursor should return.
-2. Reopen the grid and switch to a workspace whose client does not immediately
-   supply a cursor. Check the first frame after closing the grid, before
-   switching again. The game cursor should be gone.
-3. Move over a text field and check that the destination can set its own
-   cursor. Repeat with the destination on a second monitor.
+1. Start with a distinctive custom cursor. Cancel with Escape and then
+   repeat by selecting the current tile. Both paths should retain that cursor.
+2. Select a different tile whose client delays setting its own cursor.
+   Inspect the cursor immediately, before moving or switching again. The
+   game cursor should be gone. A client that sets its cursor immediately
+   can mask the regression.
+3. Check that hovering a text field still produces the destination's cursor.
+   For cross-monitor coverage, enable `cross_monitor = 1` and follow the
+   [two-output setup](#cross-monitor-fixed-grid-acceptance) below. Select
+   a foreign tile and verify that focus really changes outputs.
 
 ## Cross-monitor fixed-grid acceptance
 

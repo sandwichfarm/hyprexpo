@@ -100,6 +100,11 @@ hyprctl configerrors
 
 See [troubleshooting](docs/troubleshooting.md) if loading or configuration fails.
 
+**Fullscreen games.** Use the same overview binding during play. With
+`show_cursor = 1` (the default), the grid shows a pointer even when the game
+locks it. Escape returns to the game. Selecting another workspace lets the
+destination set its own cursor. See [fullscreen input](docs/guides/migration.md#fullscreen-games).
+
 ## Quick Config
 
 The defaults work without a plugin block. To customize the workspace grid, add

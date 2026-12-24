@@ -31,13 +31,19 @@ typedef void (*origRenderWorkspace)(void*, Render::CRenderContext&, PHLMONITOR, 
 typedef void (*origAddDamageA)(void*, const CBox&);
 typedef void (*origAddDamageB)(void*, const pixman_region32_t*);
 
-static void hkRenderWorkspace(void* thisptr, Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& now, const CBox& geometry) {
-    auto* const OV = overviewForMonitor(pMonitor);
+static IOverviewSession* drawableOverview(const PHLMONITOR& monitor) {
+    auto* const overview = overviewForMonitor(monitor);
+    if (!overview || isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview() ||
+        overview->blocksOverviewRendering() || !overview->shouldRenderOverviewForMonitor(monitor))
+        return nullptr;
+    return overview;
+}
 
-    if (!OV || isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview() || OV->blocksOverviewRendering() || !OV->shouldRenderOverviewForMonitor(pMonitor))
-        ((origRenderWorkspace)(g_pRenderWorkspaceHook->m_original))(thisptr, ctx, pMonitor, pWorkspace, now, geometry);
-    else
+static void hkRenderWorkspace(void* thisptr, Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& now, const CBox& geometry) {
+    if (auto* const OV = drawableOverview(pMonitor))
         OV->render(ctx);
+    else
+        ((origRenderWorkspace)(g_pRenderWorkspaceHook->m_original))(thisptr, ctx, pMonitor, pWorkspace, now, geometry);
 }
 
 static void notifyForeignWorkspaceDamage(const PHLMONITOR& monitor) {
@@ -136,13 +142,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     }
 
     static auto P = Event::bus()->m_events.render.pre.listen([](PHLMONITOR pMonitor) {
-        if (auto* const OV = overviewForMonitor(pMonitor))
-            OV->onPreRender();
+        auto* const OV = overviewForMonitor(pMonitor);
+        if (!OV)
+            return;
+        OV->onPreRender();
 
-        // A solitary fullscreen client bypasses renderWorkspace, including our hook.
-        // onPreRender can close the session, so look it up again for this frame.
-        if (auto* const OV = overviewForMonitor(pMonitor); OV && !isRenderingOverview() && !Hyprexpo::Capture::isCapturingWorkspacePreview() &&
-            !OV->blocksOverviewRendering() && OV->shouldRenderOverviewForMonitor(pMonitor))
+        // A solitary fullscreen client bypasses renderWorkspace. Recheck the
+        // session after onPreRender(), which can close it.
+        if (pMonitor->m_solitaryClient && drawableOverview(pMonitor))
             pMonitor->m_solitaryClient.reset();
     });
 
