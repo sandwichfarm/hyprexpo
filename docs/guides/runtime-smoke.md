@@ -109,6 +109,16 @@ The public site and docs should not claim full release readiness until this runt
    grid. Check that hovering tiles does not control the game. With overviews
    on both outputs, closing one should leave the other usable.
 
+### Cursor after leaving a fullscreen game
+
+1. Use a fullscreen client with a distinctive custom cursor. Open the grid
+   and cancel with Escape. The original cursor should return.
+2. Reopen the grid and switch to a workspace whose client does not immediately
+   supply a cursor. Check the first frame after closing the grid, before
+   switching again. The game cursor should be gone.
+3. Move over a text field and check that the destination can set its own
+   cursor. Repeat with the destination on a second monitor.
+
 ## Cross-monitor fixed-grid acceptance
 
 Launch an isolated two-output session with

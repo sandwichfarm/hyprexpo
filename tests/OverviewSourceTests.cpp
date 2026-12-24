@@ -497,6 +497,12 @@ int main() {
     const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater(");
     expectOrder(deferredSelection, "destroyAllOverviews();", "SELECTED->m_monitor.lock()", "deferred selection resolves current ownership after teardown");
     expectContains(deferredSelection, "if (!TARGET ||", "deferred selection rejects a missing owner");
+    const auto cursorReset = extractFunction(renderSource, "static void resetDepartedFullscreenCursor()");
+    expectOrder(cursorReset, "wlSurface->unassign()", "cursor.name = \"left_ptr\"", "discard the fullscreen cursor before setting the default shape");
+    expectContains(closeOverview, "fromFullscreen = switchToSelection &&", "cancelling the grid retains the fullscreen client's cursor");
+    expectOrder(deferredSelection, "if (!CHANGE)", "resetDepartedFullscreenCursor();", "foreign selection checks for failure before resetting the cursor");
+    expectContains(extractFunction(closeOverview, "if (CHANGE && OLDWS != MON->m_activeWorkspace)"), "resetDepartedFullscreenCursor();",
+                   "reset the cursor on the first successful local workspace change");
     expectAbsent(deferredSelection, "SELECTED, TARGET", "deferred selection never captures a stale owner");
     expectContains(mainSource, "Hyprexpo::Capture::isCapturingWorkspacePreview()", "owner captures bypass every overview session");
     const auto foreignDamage = extractFunction(renderSource, "void COverview::onSourceMonitorDamage(");
