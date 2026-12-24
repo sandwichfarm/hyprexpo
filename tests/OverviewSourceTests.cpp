@@ -132,6 +132,14 @@ int main() {
     expect(mainSource.find("_ZN8CMonitor9addDamageERKN9Hyprutils4Math4CBoxE") == std::string::npos,
            "damage hook no longer uses the pre-0.56 monitor symbol");
 
+    const auto renderListener = extractFunction(mainSource, "m_events.render.pre.listen(");
+    const auto drawable = extractFunction(mainSource, "static IOverviewSession* drawableOverview(");
+    expectContains(drawable, "isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview()", "nested renders and preview captures keep the native path");
+    expectContains(drawable, "blocksOverviewRendering() || !overview->shouldRenderOverviewForMonitor(monitor)", "blocked and unrelated outputs keep the native path");
+    expectContains(workspaceHook, "drawableOverview(pMonitor)", "the workspace hook uses the same eligibility check as pre-render");
+    expectOrder(renderListener, "onPreRender();", "pMonitor->m_solitaryClient && drawableOverview(pMonitor)", "recheck a solitary output after session updates");
+    expectOrder(renderListener, "drawableOverview(pMonitor)", "m_solitaryClient.reset()", "only a drawable overview bypasses the solitary client");
+
     const auto configSource = readFile("src/PluginConfig.cpp");
     expect(configSource.find("plugin:hyprexpo:drag_drop_enable") != std::string::npos,
            "drag/drop enable configuration is registered");
@@ -323,6 +331,20 @@ int main() {
            "central reset always supplies current registry liveness when a monitor weak reference has expired");
     const auto destroyOne = extractFunction(source, "void destroyOverview(IOverviewSession* overview) {");
     const auto destroyAll = extractFunction(source, "void destroyAllOverviews() {");
+    const auto openSession = extractFunction(source, "IOverviewSession* createOverview(");
+    expectContains(openSession, "overviewPointerGuard ? nullptr : std::make_unique<OverviewPointerGuard>()", "multiple outputs share one pointer suspension");
+    expectOrder(openSession, "if (!session)", "overviewPointerGuard = std::move(pendingGuard)", "a failed first open releases the temporary suspension");
+    expectContains(source, "pointerConstraints().suspend()", "suspend the constraint instead of permanently releasing it");
+    expectContains(extractFunction(source, "static void isolatePointer()"), "setPointerFocus(nullptr", "drop client focus before relative motion reaches the game");
+    for (const auto* teardown : {&destroyOne, &destroyAll})
+        expectOrder(*teardown, "if (g_overviews.empty())", "overviewPointerGuard.reset();", "keep the suspension while another monitor has an overview");
+    expectOrder(openSession, "std::make_unique<OverviewPointerGuard>()", "createOverviewSession(",
+                "suspend game pointer constraints before opening the first overview");
+    expectOrder(openSession, "g_overviews.push_back(", "OverviewPointerGuard::isolatePointer()",
+                "clear client pointer focus after registering the overview under the cursor");
+    expectAbsent(source, "ensureOverviewCursorVisible(true, true)", "opening the grid must not simulate mouse motion into the game");
+    expectOrder(destroyOne, "OWNER.reset();", "overviewPointerGuard.reset();", "release the pointer after single-session teardown");
+    expectOrder(destroyAll, "OWNERS.clear();", "overviewPointerGuard.reset();", "release the pointer after all session destructors run");
     const auto moveOwnerPos   = destroyOne.find("auto OWNER = std::move(*IT);");
     const auto eraseSlotPos   = destroyOne.find("g_overviews.erase(IT);");
     const auto destroyOwnerPos = destroyOne.find("OWNER.reset();");
@@ -483,6 +505,14 @@ int main() {
     const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater(");
     expectOrder(deferredSelection, "destroyAllOverviews();", "SELECTED->m_monitor.lock()", "deferred selection resolves current ownership after teardown");
     expectContains(deferredSelection, "if (!TARGET ||", "deferred selection rejects a missing owner");
+    const auto cursorReset = extractFunction(renderSource, "static void resetDepartedFullscreenCursor()");
+    expectOrder(cursorReset, "wlSurface->unassign()", "cursor.name = \"left_ptr\"", "discard the fullscreen cursor before setting the default shape");
+    expectContains(closeOverview, "switchToSelection && Desktop::focusState()->monitor() == MON && Fullscreen::controller()->hasFullscreen(MON)",
+                   "cancel, unfocused outputs and windowed clients retain their cursor");
+    const auto localSelection = extractFunction(closeOverview, "if (CHANGE && OLDWS != MON->m_activeWorkspace)");
+    for (const auto* selection : {&localSelection, &deferredSelection})
+        expectOrder(*selection, "if (fromFullscreen)", "resetDepartedFullscreenCursor();", "only a fullscreen departure resets the cursor");
+    expectOrder(deferredSelection, "if (!CHANGE)", "resetDepartedFullscreenCursor();", "foreign selection checks for failure before resetting the cursor");
     expectAbsent(deferredSelection, "SELECTED, TARGET", "deferred selection never captures a stale owner");
     expectContains(mainSource, "Hyprexpo::Capture::isCapturingWorkspacePreview()", "owner captures bypass every overview session");
     const auto foreignDamage = extractFunction(renderSource, "void COverview::onSourceMonitorDamage(");

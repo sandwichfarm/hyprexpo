@@ -20,12 +20,28 @@
 #include <hyprland/src/state/WorkspaceState.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/desktop/view/WLSurface.hpp>
 #undef private
 #undef protected
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
+
+// Removing the overview override replays the last client cursor. A fullscreen
+// game can leave a custom surface behind, even on an empty destination.
+// Reset the cache synchronously, before the new client sends its cursor.
+static void resetDepartedFullscreenCursor() {
+    auto& cursor = g_pInputManager->m_cursorSurfaceInfo;
+    cursor.wlSurface->unassign();
+    cursor.vHotspot = {};
+    cursor.hidden = false;
+    cursor.name = "left_ptr";
+    if (g_pInputManager->cursorImageUnlocked())
+        g_pHyprRenderer->setCursorFromName(cursor.name, true);
+}
 
 void COverview::redrawID(int id, bool forcelowres) {
     const auto MON = pMonitor.lock();
@@ -193,12 +209,13 @@ void COverview::close(bool switchToSelection) {
 
     const auto SELECTED = switchToSelection && isTileValid(SAFEID) ? ensureWorkspaceForTile(SAFEID) : PHLWORKSPACE{};
     const auto TARGET = SELECTED ? SELECTED->m_monitor.lock() : PHLMONITOR{};
+    const bool fromFullscreen = switchToSelection && Desktop::focusState()->monitor() == MON && Fullscreen::controller()->hasFullscreen(MON);
     if (TARGET && TARGET != MON) {
         closing = true;
         const auto key = overviewMonitorKey(MON);
         const auto generation = m_sessionGeneration;
         // Leave the input/animation stack before destroying sessions or changing focus.
-        g_pEventLoopManager->doLater([key, generation, SELECTED] {
+        g_pEventLoopManager->doLater([key, generation, SELECTED, fromFullscreen] {
             if (!overviewForSession(key, generation))
                 return;
             destroyAllOverviews();
@@ -211,6 +228,8 @@ void COverview::close(bool switchToSelection) {
                 Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to select foreign workspace: {}", CHANGE.error().message);
                 return;
             }
+            if (fromFullscreen)
+                resetDepartedFullscreenCursor();
             const auto MOVE = Config::Actions::moveCursor(TARGET->m_position + TARGET->m_size / 2.0);
             if (!MOVE)
                 Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to move cursor: {}", MOVE.error().message);
@@ -269,6 +288,8 @@ void COverview::close(bool switchToSelection) {
             Log::logger->log(Log::ERR, Log::logFnName(), "[hyprexpo] failed to change workspace: {}", CHANGE.error().message);
 
         if (CHANGE && OLDWS != MON->m_activeWorkspace) {
+            if (fromFullscreen)
+                resetDepartedFullscreenCursor();
             Animation::Workspace::startAnimation(MON->m_activeWorkspace, Animation::Workspace::ANIMATION_TYPE_IN, true, true);
             Animation::Workspace::startAnimation(OLDWS, Animation::Workspace::ANIMATION_TYPE_OUT, false, true);
         }

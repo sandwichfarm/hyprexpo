@@ -85,6 +85,53 @@ Nested test binds:
 The public site and docs should not claim full release readiness until this runtime smoke gate has been completed for the intended release artifact.
 :::
 
+## Fullscreen game input
+
+Use `overview_mode = grid`, `show_cursor = 1`, `dynamic_grid = 0`,
+`columns = 2`, `rows = 2`, and `skip_empty = 0`. Put the game and a second
+client on separate selectable tiles. Use `toggle` on the game monitor unless
+a step specifies otherwise. If a prerequisite is missing, record that case
+as untested.
+
+### Solitary fullscreen rendering
+
+1. Set Hyprland's `render:direct_scanout = 0`. Use an opaque fullscreen video
+   or game and wait for overlays to fade. Confirm the source monitor has a
+   nonzero `solitary` value in `hyprctl -j monitors` before opening the grid.
+2. Open the grid. Check that the fullscreen client occupies one tile and
+   the monitor's `solitary` value clears. Cancel with Escape. Confirm the
+   client stayed fullscreen and becomes solitary again after the animation.
+3. Repeat with a windowed client. Confirm the grid and cancel still work.
+
+### Pointer ownership
+
+1. Before opening the grid, verify that mouse movement turns the camera in
+   a game that locks the pointer. Open the grid and move across several tiles.
+   The hover highlight should move while the camera stays still. Cancel and
+   confirm that mouse movement turns the camera again.
+2. Repeat with a game menu. First verify its selection follows the pointer
+   in normal play. While hovering grid tiles, check that the selection
+   inside the preview stays fixed. Select another workspace and verify the
+   pointer works there.
+3. On two outputs, move to the output without a grid and back. Verify grid
+   hover works again without moving the game menu. Then cancel, use
+   `toggle all`, and verify both grids are visible. In a disposable nested
+   session, remove one output while the grids are open. Verify the remaining
+   grid still accepts pointer input and cancelling restores normal control.
+
+### Cursor after leaving a fullscreen game
+
+1. Start with a distinctive custom cursor. Cancel with Escape and then
+   repeat by selecting the current tile. Both paths should retain that cursor.
+2. Select a different tile whose client delays setting its own cursor.
+   Inspect the cursor immediately, before moving or switching again. The
+   game cursor should be gone. A client that sets its cursor immediately
+   can mask the regression.
+3. Check that hovering a text field still produces the destination's cursor.
+   For cross-monitor coverage, enable `cross_monitor = 1` and follow the
+   [two-output setup](#cross-monitor-fixed-grid-acceptance) below. Select
+   a foreign tile and verify that focus really changes outputs.
+
 ## Cross-monitor fixed-grid acceptance
 
 Launch an isolated two-output session with
