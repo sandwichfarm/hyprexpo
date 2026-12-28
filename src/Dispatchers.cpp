@@ -502,19 +502,19 @@ static SDispatchResult onExpoDispatcher(std::string arg) {
 
     if (arg == "toggle") {
         if (overviewOpen())
-            closeOverviews(false);
+            cancelOverviews();
         else
             return openOverviews(ALL_MONITORS);
         return {};
     }
 
     if (arg == "cancel") {
-        closeOverviews(false);
+        cancelOverviews();
         return {};
     }
 
     if (arg == "off" || arg == "close" || arg == "disable") {
-        closeOverviews(false);
+        cancelOverviews();
         return {};
     }
 
@@ -606,7 +606,19 @@ static SDispatchResult onKbFocusDispatcher(std::string arg) {
         return {};
     }
 
-    return {.success = false, .error = "invalid arg. expected left|right|up|down"};
+    if (arg == "monitor-left" || arg == "monitor-right") {
+        const bool left = arg == "monitor-left";
+        if (State::monitorState()->monitors().size() == 1 || g_overviews.size() != 1)
+            OV->onKbMoveFocus(left ? "left" : "right");
+        else {
+            renderingOverview = true;
+            switchOverviewMonitor(OV, left ? Hyprexpo::EDirection::Left : Hyprexpo::EDirection::Right);
+            renderingOverview = false;
+        }
+        return {};
+    }
+
+    return {.success = false, .error = "invalid arg. expected left|right|up|down|monitor-left|monitor-right"};
 }
 
 static SDispatchResult onKbConfirmDispatcher(std::string arg) {

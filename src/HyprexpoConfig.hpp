@@ -25,6 +25,10 @@ inline constexpr std::size_t DYNAMIC_GRID_MAX_TILES              = 64;
 
 inline constexpr int         COLUMNS_DEFAULT                 = 3;
 inline constexpr int         ROWS_DEFAULT                    = 0;
+inline constexpr int         GRID_SCROLL_DEFAULT             = 0;
+inline constexpr int         GRID_SCROLL_ROWS_DEFAULT        = 1;
+inline constexpr int         GRID_SCROLL_LIMIT_DEFAULT       = 0;
+inline constexpr int         GRID_SCROLL_DURATION_DEFAULT    = 0;
 inline constexpr int         COLUMNS_MIN                     = 1;
 inline constexpr int         COLUMNS_MAX                     = 7;
 inline constexpr int         GAPS_IN_DEFAULT                 = 5;

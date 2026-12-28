@@ -272,18 +272,18 @@ int main() {
     const auto toggleStart = expoDispatcher.find("if (arg == \"toggle\")");
     const auto cancelStart = expoDispatcher.find("if (arg == \"cancel\")", toggleStart);
     const auto toggleBlock = toggleStart == std::string::npos || cancelStart == std::string::npos ? std::string{} : expoDispatcher.substr(toggleStart, cancelStart - toggleStart);
-    expect(toggleBlock.find("closeOverviews(false);") != std::string::npos, "plain toggle close does not select a fallback workspace");
+    expect(toggleBlock.find("cancelOverviews();") != std::string::npos, "plain toggle close does not select a fallback workspace");
 
     const auto offStart = expoDispatcher.find("if (arg == \"off\" || arg == \"close\" || arg == \"disable\")");
     const auto offEnd   = expoDispatcher.find("\n    if (overviewOpen())\n        return {};", offStart);
     const auto offBlock = offStart == std::string::npos || offEnd == std::string::npos ? std::string{} : expoDispatcher.substr(offStart, offEnd - offStart);
-    expect(offBlock.find("closeOverviews(false);") != std::string::npos, "plain off and close commands do not select a fallback workspace");
+    expect(offBlock.find("cancelOverviews();") != std::string::npos, "plain off and close commands do not select a fallback workspace");
 
     const auto enableAllStart = expoDispatcher.find("if (ALL_MONITORS && (arg == \"on\" || arg == \"enable\"))");
     const auto alreadyOpen    = expoDispatcher.find("if (overviewOpen())", enableAllStart);
     expect(enableAllStart != std::string::npos && alreadyOpen != std::string::npos && enableAllStart < alreadyOpen,
            "on all and enable all fill missing monitor entries before the already-open early return");
-    expect(toggleBlock.find("openOverviews(ALL_MONITORS);") != std::string::npos && toggleBlock.find("closeOverviews(false);") != std::string::npos,
+    expect(toggleBlock.find("openOverviews(ALL_MONITORS);") != std::string::npos && toggleBlock.find("cancelOverviews();") != std::string::npos,
            "toggle all preserves close-when-any-open semantics");
 
     const auto selectStart = expoDispatcher.find("if (arg == \"select\")");
@@ -298,6 +298,12 @@ int main() {
     expect(bringBlock.find("const auto DESTINATION = OV->monitor();") != std::string::npos &&
                bringBlock.find("bringWindowFromWorkspace(OV->selectedWorkspaceID(), DESTINATION)") != std::string::npos,
            "bring passes the cursor overview's monitor as the explicit destination");
+
+    const auto digitSelection = extractFunction(dispatchersSource, "static SDispatchResult changeToSingleDigitWorkspace(");
+    for (const auto* selection : {&bringBlock, &digitSelection}) {
+        expectContains(*selection, "closeOverviews(false);", "bring and offscreen digits close without a grid selection");
+        expectAbsent(*selection, "cancelOverviews()", "bring and offscreen digits keep the monitor the grid was moved to");
+    }
 
     const auto bringWindow = extractFunction(dispatchersSource, "static SDispatchResult bringWindowFromWorkspace(int64_t sourceWorkspaceID, const PHLMONITOR& destinationMonitor) {");
     expect(!bringWindow.empty() && bringWindow.find("destinationMonitor->m_activeWorkspace") != std::string::npos,
@@ -345,7 +351,6 @@ int main() {
                 "suspend game pointer constraints before opening the first overview");
     expectOrder(openSession, "g_overviews.push_back(", "isolateOverviewPointer()",
                 "clear client pointer focus after registering the overview under the cursor");
-    expectAbsent(source, "ensureOverviewCursorVisible(true, true)", "opening the grid must not simulate mouse motion into the game");
     expectOrder(destroyOne, "OWNER.reset();", "overviewPointerGuard.reset();", "release the pointer after single-session teardown");
     expectOrder(destroyAll, "OWNERS.clear();", "overviewPointerGuard.reset();", "release the pointer after all session destructors run");
     const auto moveOwnerPos   = destroyOne.find("auto OWNER = std::move(*IT);");
@@ -424,7 +429,13 @@ int main() {
     expect(finishDrag.find("\"left_ptr\"") == std::string::npos,
            "release cannot restore the cursor outside centralized reset");
 
+    const auto numberTexture = extractFunction(source, "SP<Render::ITexture> renderNumberTexture(");
+    expectContains(numberTexture, "pango_layout_get_pixel_extents", "measure the scaled ink before drawing multi-digit labels");
+    expectAbsent(numberTexture, "pango_layout_set_width", "workspace numbers remain on one line");
+    expectContains(readFile("src/OverviewRender.cpp"), "sz = tex->m_size", "label placement uses the measured texture dimensions");
+
     const auto overviewConstructor = extractFunction(source, "COverview::COverview(");
+    expectAbsent(overviewConstructor, "ensureOverviewCursorVisible(true, true)", "opening the grid must not simulate mouse motion into the game");
     expectContains(configSource, "\"plugin:hyprexpo:rows\"", "explicit fixed rows are registered as configuration");
     expectContains(source, "{\"plugin:hyprexpo:rows\", HyprexpoConfig::ROWS_DEFAULT}", "row fallback uses the shared default");
     expectContains(overviewConstructor, "Hyprexpo::computeFixedGridShape(**PCOLUMNS, **PROWS)", "fixed grids resolve both configured dimensions");
@@ -505,7 +516,7 @@ int main() {
     expectOrder(closeOverview, "std::ranges::find(State::monitorState()->monitors(), TARGET)", "TARGET->setSpecialWorkspace(0);", "foreign selection hides a live target monitor's special workspace");
     expectOrder(closeOverview, "TARGET->setSpecialWorkspace(0);", "Config::Actions::changeWorkspace(SELECTED)", "foreign selection hides the target special workspace before switching");
     expectContains(closeOverview, "overviewForSession(key, generation)", "deferred selection cannot destroy a replacement session");
-    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater(");
+    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater([key, generation, SELECTED, fromFullscreen]");
     expectOrder(deferredSelection, "destroyAllOverviews();", "SELECTED->m_monitor.lock()", "deferred selection resolves current ownership after teardown");
     expectContains(deferredSelection, "if (!TARGET ||", "deferred selection rejects a missing owner");
     const auto cursorReset = extractFunction(renderSource, "static void resetDepartedFullscreenCursor()");
@@ -709,8 +720,8 @@ int main() {
     const auto thresholdBlock = thresholdStart == std::string::npos || incompleteStart == std::string::npos ? std::string{} :
                                                                                                                swipeEnd.substr(thresholdStart, incompleteStart - thresholdStart);
     const auto incompleteBlock = incompleteStart == std::string::npos ? std::string{} : swipeEnd.substr(incompleteStart);
-    expect(degenerateSpanBlock.find("close(switchToSelection)") != std::string::npos &&
-               thresholdBlock.find("close(switchToSelection)") != std::string::npos,
+    expect(degenerateSpanBlock.find("switchToSelection ? close() : cancel();") != std::string::npos &&
+               thresholdBlock.find("switchToSelection ? close() : cancel();") != std::string::npos,
            "completed swipe paths forward the action-specific selection choice");
     expect(incompleteBlock.find("*pos  = {0, 0}") != std::string::npos &&
                incompleteBlock.find("swipeWasCommenced = true") != std::string::npos &&
@@ -927,8 +938,10 @@ int main() {
     expectLastOrder(workspaceCapture, "renderWorkspace(", "restoreActiveWorkspaceAfterPreview(", "active workspace restores after rendering");
     expectLastOrder(workspaceCapture, "restoreActiveWorkspaceAfterPreview(", "rendererState.finish()", "workspace capture ends only after workspace restoration");
     expectContains(overviewConstructor, "captureWorkspacePreview(", "initial grid capture uses the shared workspace helper");
-    expectContains(overviewConstructor, "surface->m_events.commit.listen", "grid observes buffer geometry commits after the first capture");
-    const auto previewCommit = extractFunction(overviewConstructor, "]() mutable");
+    expectOrder(overviewConstructor, "captureWorkspacePreview(", "watchPreviewSurfaces(true)", "grid observes buffer geometry commits after the first capture");
+    const auto watchPreviews = extractFunction(source, "void COverview::watchPreviewSurfaces(");
+    expectOrder(watchPreviews, "previewSurfaceCommitHooks.clear()", "surface->m_events.commit.listen", "replacing previews first removes obsolete listeners");
+    const auto previewCommit = extractFunction(watchPreviews, "]() mutable");
     expectContains(previewCommit, "surfaceSize == SURFACE->m_current.size && bufferSize == SURFACE->m_current.bufferSize",
                    "content-only commits do not refresh inactive previews");
     expectContains(previewCommit, "WINDOW->m_workspace->m_monitor != MON", "preview commits remain scoped to the owning monitor");
@@ -938,7 +951,7 @@ int main() {
     expectContains(previewCommit, "queueRedrawID(TILE)", "changed buffer geometry queues the current workspace tile");
     expectAbsent(previewCommit, "redrawID(", "surface commit callbacks never render synchronously");
     expectContains(previewCommit, "if (closing || !SURFACE)", "closing overviews ignore surface commits");
-    expectOrder(overviewConstructor, "previewSurfaceCommitHooks.emplace_back", "surface->frame(Time::steadyNow())",
+    expectOrder(watchPreviews, "previewSurfaceCommitHooks.emplace_back", "surface->frame(Time::steadyNow())",
                 "initial inactive frame callbacks are released after listeners are registered");
     expectContains(extractFunction(renderSource, "void COverview::onPreRender()"), "flushQueuedRedraws()", "buffer-driven redraws run during pre-render");
     expectOrder(extractFunction(source, "COverview::~COverview()"), "previewSurfaceCommitHooks.clear()", "images.clear()",
@@ -1072,6 +1085,20 @@ int main() {
     expectOrder(sessionSource, "plugin:hyprexpo:overview_mode", "detectedScrolling", "overview mode is read before scrolling layout detection runs");
     expectOrder(sessionSource, "forcedGrid", "workspaceUsesScrollingLayout(startedOn)", "a forced-grid preference can short-circuit scrolling layout detection");
     expectContains(dispatchersSource, "createOverview(monitor)", "dispatcher creates sessions through the monitor registry");
+    const auto transfer = extractFunction(source, "void switchOverviewMonitor(");
+    expectContains(dispatchersSource, "monitor-left", "horizontal monitor movement is explicitly bound");
+    expectContains(dispatchersSource, "monitor-right", "a right monitor binding is available");
+    expectContains(transfer, "relativeTo(from).inDirection(dir)", "monitor transfer uses the layout relative to the displayed grid");
+    expectContains(transfer, "g_overviewDrag.state.active", "an active drag cannot lose its overview");
+    expectOrder(transfer, "createOverview(to)", "destroyOverview(grid)", "the new grid takes over before the old submap is released");
+    expectAbsent(transfer, "changeWorkspace(", "monitor transfer never commits a workspace");
+    const auto cancelOverview = extractFunction(renderSource, "void COverview::cancel() {");
+    expectContains(cancelOverview, "returnMonitor.lock()", "cancel checks the weak origin before returning");
+    expectOrder(cancelOverview, "if (closing)", "Config::Actions::focusMonitor(origin)", "cancelling an overview that is already closing cannot move focus");
+    expectOrder(cancelOverview, "Config::Actions::focusMonitor(origin)", "close(false);", "cancel returns to the origin before closing");
+    expectAbsent(closeOverview, "returnMonitor", "closing without a selection is not treated as a cancel");
+    expectContains(extractFunction(source, "void cancelOverviews() {"), "overview.cancel();", "explicit cancels reach every session");
+    expectOrder(mainSource, "if (shouldCancelOverview(event))", "cancelOverviews();", "the cancel key returns to the origin");
     expectContains(source, "createOverviewSession(monitor->m_activeWorkspace, monitor, swipe)", "registry passes the explicit monitor to the sole session factory");
     expectContains(dispatchersSource, "failed to initialize native scrolling overview", "dispatcher reports fail-closed scrolling creation");
     expectContains(gestureSource, "createOverview(monitor, true)", "gesture creates sessions through the monitor registry and sole factory");
@@ -1186,7 +1213,27 @@ int main() {
     expectOrder(scrollingDestructor, "resetInputState(EResetReason::Teardown)", "releaseAllCaptureState();", "destruction clears listeners/input before capture ownership");
     expectContains(sessionHeader, "injectScrollingInput", "injection routes through the polymorphic session without a concrete downcast");
     expectContains(overviewHeader, "injectScrollingInput", "grid session explicitly rejects scrolling-only injection");
-    expectAbsent(source, "m_events.input.mouse.axis.listen", "grid mode does not install scrolling axis ownership");
+    const auto scrollGate = extractFunction(overviewConstructor, "if (fixedFirst && HyprlandAPI::intValue(\"plugin:hyprexpo:grid_scroll\"))");
+    expectContains(overviewConstructor, "fixedFirst = !methodCenter && !skipEmpty && !dynamicGrid && methodStartID > 0", "only fixed sequential first grids opt in");
+    expectContains(scrollGate, "gridScroll.emplace(", "scrolling is optional and keeps default first-anchor expansion intact");
+    const auto gridWheel = extractFunction(overviewConstructor, "if (gridScroll) {");
+    expectContains(gridWheel, "m_events.input.mouse.axis.listen", "only scrolling grids listen for wheel events");
+    expectContains(gridWheel, "pointerOverview() != this", "only the pointer owner scrolls");
+    expectContains(gridWheel, "event.axis != WL_POINTER_AXIS_VERTICAL_SCROLL", "horizontal axes keep normal routing");
+    expectContains(gridWheel, "event.source != WL_POINTER_AXIS_SOURCE_WHEEL", "finger scrolling retains gesture handling");
+    expectOrder(gridWheel, "g_overviewDrag.state.active", "gridScroll->wheel(", "drag indices stay stable while the button is down");
+    expectAbsent(gridWheel, "redrawID(", "wheel input cannot reenter the renderer");
+    expectOrder(moveFocus, "gridScroll->moveRow(dy)", "if (!target && **PWRAPV)", "vertical edge navigation scrolls before wrapping");
+    expectContains(preRender, "refreshGridScroll()", "pre-render updates pending grid previews");
+    const auto shiftGrid = extractFunction(renderSource, "void COverview::shiftGrid(");
+    expectOrder(shiftGrid, "queuedRedrawIDs.clear()", "images[i].workspaceID = ids[i]", "old redraw indices expire before shifting logical tiles");
+    expectOrder(shiftGrid, "openedID", "tileForWorkspaceID(workspaceID(startedOn))", "the active marker follows its workspace offscreen");
+    expectAbsent(shiftGrid, "redrawID(", "keyboard and wheel input only move logical tiles");
+    expectAbsent(shiftGrid, "changeWorkspace(", "browsing does not activate a tile");
+    const auto scrollRefresh = extractFunction(renderSource, "void COverview::refreshGridScroll(");
+    expectContains(scrollRefresh, "watchPreviewSurfaces(false)", "scrolling installs listeners for the new visible set");
+    expectContains(scrollRefresh, "std::move(old->fb)", "overlapping tiles reuse preview framebuffers");
+    expectOrder(closeOverview, "previousGrid.clear()", "redrawAll()", "immediate confirmation releases the old grid before closing");
     expectAbsent(source, "m_events.input.touch.cancel.listen", "grid mode does not install scrolling cancel ownership");
 
     expectContains(configHeader, "SCROLLING_INPUT_DEBUG_DEFAULT", "synthetic input is default-disabled");
