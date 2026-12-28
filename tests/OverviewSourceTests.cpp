@@ -261,18 +261,18 @@ int main() {
     const auto toggleStart = expoDispatcher.find("if (arg == \"toggle\")");
     const auto cancelStart = expoDispatcher.find("if (arg == \"cancel\")", toggleStart);
     const auto toggleBlock = toggleStart == std::string::npos || cancelStart == std::string::npos ? std::string{} : expoDispatcher.substr(toggleStart, cancelStart - toggleStart);
-    expect(toggleBlock.find("closeOverviews(false);") != std::string::npos, "plain toggle close does not select a fallback workspace");
+    expect(toggleBlock.find("cancelOverviews();") != std::string::npos, "plain toggle close does not select a fallback workspace");
 
     const auto offStart = expoDispatcher.find("if (arg == \"off\" || arg == \"close\" || arg == \"disable\")");
     const auto offEnd   = expoDispatcher.find("\n    if (overviewOpen())\n        return {};", offStart);
     const auto offBlock = offStart == std::string::npos || offEnd == std::string::npos ? std::string{} : expoDispatcher.substr(offStart, offEnd - offStart);
-    expect(offBlock.find("closeOverviews(false);") != std::string::npos, "plain off and close commands do not select a fallback workspace");
+    expect(offBlock.find("cancelOverviews();") != std::string::npos, "plain off and close commands do not select a fallback workspace");
 
     const auto enableAllStart = expoDispatcher.find("if (ALL_MONITORS && (arg == \"on\" || arg == \"enable\"))");
     const auto alreadyOpen    = expoDispatcher.find("if (overviewOpen())", enableAllStart);
     expect(enableAllStart != std::string::npos && alreadyOpen != std::string::npos && enableAllStart < alreadyOpen,
            "on all and enable all fill missing monitor entries before the already-open early return");
-    expect(toggleBlock.find("openOverviews(ALL_MONITORS);") != std::string::npos && toggleBlock.find("closeOverviews(false);") != std::string::npos,
+    expect(toggleBlock.find("openOverviews(ALL_MONITORS);") != std::string::npos && toggleBlock.find("cancelOverviews();") != std::string::npos,
            "toggle all preserves close-when-any-open semantics");
 
     const auto selectStart = expoDispatcher.find("if (arg == \"select\")");
@@ -287,6 +287,12 @@ int main() {
     expect(bringBlock.find("const auto DESTINATION = OV->monitor();") != std::string::npos &&
                bringBlock.find("bringWindowFromWorkspace(OV->selectedWorkspaceID(), DESTINATION)") != std::string::npos,
            "bring passes the cursor overview's monitor as the explicit destination");
+
+    const auto digitSelection = extractFunction(dispatchersSource, "static SDispatchResult changeToSingleDigitWorkspace(");
+    for (const auto* selection : {&bringBlock, &digitSelection}) {
+        expectContains(*selection, "closeOverviews(false);", "bring and offscreen digits close without a grid selection");
+        expectAbsent(*selection, "cancelOverviews()", "bring and offscreen digits keep the monitor the grid was moved to");
+    }
 
     const auto bringWindow = extractFunction(dispatchersSource, "static SDispatchResult bringWindowFromWorkspace(int64_t sourceWorkspaceID, const PHLMONITOR& destinationMonitor) {");
     expect(!bringWindow.empty() && bringWindow.find("destinationMonitor->m_activeWorkspace") != std::string::npos,
@@ -681,8 +687,8 @@ int main() {
     const auto thresholdBlock = thresholdStart == std::string::npos || incompleteStart == std::string::npos ? std::string{} :
                                                                                                                swipeEnd.substr(thresholdStart, incompleteStart - thresholdStart);
     const auto incompleteBlock = incompleteStart == std::string::npos ? std::string{} : swipeEnd.substr(incompleteStart);
-    expect(degenerateSpanBlock.find("close(switchToSelection)") != std::string::npos &&
-               thresholdBlock.find("close(switchToSelection)") != std::string::npos,
+    expect(degenerateSpanBlock.find("switchToSelection ? close() : cancel();") != std::string::npos &&
+               thresholdBlock.find("switchToSelection ? close() : cancel();") != std::string::npos,
            "completed swipe paths forward the action-specific selection choice");
     expect(incompleteBlock.find("*pos  = {0, 0}") != std::string::npos &&
                incompleteBlock.find("swipeWasCommenced = true") != std::string::npos &&
@@ -1053,7 +1059,13 @@ int main() {
     expectContains(transfer, "g_overviewDrag.state.active", "an active drag cannot lose its overview");
     expectOrder(transfer, "createOverview(to)", "destroyOverview(grid)", "the new grid takes over before the old submap is released");
     expectAbsent(transfer, "changeWorkspace(", "monitor transfer never commits a workspace");
-    expectContains(closeOverview, "returnMonitor.lock()", "cancel checks the weak origin before returning");
+    const auto cancelOverview = extractFunction(renderSource, "void COverview::cancel() {");
+    expectContains(cancelOverview, "returnMonitor.lock()", "cancel checks the weak origin before returning");
+    expectOrder(cancelOverview, "if (closing)", "Config::Actions::focusMonitor(origin)", "cancelling an overview that is already closing cannot move focus");
+    expectOrder(cancelOverview, "Config::Actions::focusMonitor(origin)", "close(false);", "cancel returns to the origin before closing");
+    expectAbsent(closeOverview, "returnMonitor", "closing without a selection is not treated as a cancel");
+    expectContains(extractFunction(source, "void cancelOverviews() {"), "overview.cancel();", "explicit cancels reach every session");
+    expectOrder(mainSource, "if (shouldCancelOverview(event))", "cancelOverviews();", "the cancel key returns to the origin");
     expectContains(source, "createOverviewSession(monitor->m_activeWorkspace, monitor, swipe)", "registry passes the explicit monitor to the sole session factory");
     expectContains(dispatchersSource, "failed to initialize native scrolling overview", "dispatcher reports fail-closed scrolling creation");
     expectContains(gestureSource, "createOverview(monitor, true)", "gesture creates sessions through the monitor registry and sole factory");

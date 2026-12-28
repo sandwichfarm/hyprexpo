@@ -250,6 +250,22 @@ void COverview::onSourceMonitorDamage(const PHLMONITOR& source) {
     MON->scheduleFrame();
 }
 
+void COverview::cancel() {
+    if (closing)
+        return;
+
+    // Only an explicit cancel undoes a monitor transfer. Other closes without
+    // a selection (bring, offscreen digits) have already chosen their focus.
+    const auto origin = returnMonitor.lock();
+    if (origin && State::monitorState()->contains(origin)) {
+        (void)Config::Actions::focusMonitor(origin);
+        if (State::monitorState()->query().vec(returnCursor).run() == origin)
+            (void)Config::Actions::moveCursor(returnCursor);
+    }
+
+    close(false);
+}
+
 void COverview::close(bool switchToSelection) {
     if (closing)
         return;
@@ -266,15 +282,6 @@ void COverview::close(bool switchToSelection) {
     }
 
     resetSubmapIfNeeded();
-
-    if (!switchToSelection) {
-        const auto origin = returnMonitor.lock();
-        if (origin && State::monitorState()->contains(origin)) {
-            (void)Config::Actions::focusMonitor(origin);
-            if (State::monitorState()->query().vec(returnCursor).run() == origin)
-                (void)Config::Actions::moveCursor(returnCursor);
-        }
-    }
 
     if (images.empty()) {
         destroyOverview(this);

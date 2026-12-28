@@ -78,7 +78,9 @@ Open with `toggle` and use the [monitor bindings](../configuration/keyboard#move
 The source monitor returns to its desktop. The destination shows its own
 grid, initialized from its current workspace. Monitor focus and the cursor
 follow the grid. Neither monitor changes workspaces until you confirm.
-Cancel returns to the original monitor and cursor position if still available.
+Cancelling or toggling the overview off returns to the original monitor and
+cursor position if still available. `bring` and number keys for workspaces
+outside the visible grid act on the monitor showing the grid.
 
 This action is for grid-to-grid transfers. Use `overview_mode = grid` for
 mixed layouts. Transfers are ignored during a drag or swipe. When multiple

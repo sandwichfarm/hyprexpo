@@ -916,6 +916,12 @@ void closeOverviews(bool switchToSelection) {
     forEachOverview([switchToSelection](IOverviewSession& overview) { overview.close(switchToSelection); });
 }
 
+void cancelOverviews() {
+    resetOverviewDrag(Hyprexpo::EOverviewDragEventType::AllClose);
+    g_keyboardOverviewMonitor.reset();
+    forEachOverview([](IOverviewSession& overview) { overview.cancel(); });
+}
+
 void destroyOverview(IOverviewSession* overview) {
     if (!overview)
         return;

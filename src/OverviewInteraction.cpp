@@ -760,12 +760,12 @@ void COverview::onSwipeEnd(bool switchToSelection) {
     const auto SIZEMAX = zoomSizeForCurrentGrid(MON->m_size);
     const auto span    = SIZEMAX - SIZEMIN;
     if (std::abs(span.x) <= 1e-6) {
-        close(switchToSelection);
+        switchToSelection ? close() : cancel();
         return;
     }
     const auto PERC    = (size->value() - SIZEMIN).x / span.x;
     if (PERC > 0.5) {
-        close(switchToSelection);
+        switchToSelection ? close() : cancel();
         return;
     }
     *size = MON->m_size;

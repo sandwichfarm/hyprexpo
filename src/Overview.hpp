@@ -65,6 +65,7 @@ class COverview final : public IOverviewSession {
 
     // close without a selection
     void          close(bool switchToSelection = true);
+    void          cancel() override;
     bool          selectHoveredWorkspace();
 
     // keyboard navigation interface

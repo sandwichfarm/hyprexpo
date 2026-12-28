@@ -117,6 +117,10 @@ The public site and docs should not claim full release readiness until this runt
 4. Repeat and confirm a different workspace on the right. Verify the left
    workspace stays unchanged. Disconnect the secondary display and check
    that the same arrows can navigate the remaining grid.
+5. Press Right and `bring` a window from another tile. Verify the window lands
+   on the right output and keeps focus and the cursor. Repeat, scroll until
+   workspace 3 is out of view and run `expo("3")`. If 3 does not exist yet, it
+   must open on the right output.
 
 ## Cross-monitor fixed-grid acceptance
 

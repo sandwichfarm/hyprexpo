@@ -502,19 +502,19 @@ static SDispatchResult onExpoDispatcher(std::string arg) {
 
     if (arg == "toggle") {
         if (overviewOpen())
-            closeOverviews(false);
+            cancelOverviews();
         else
             return openOverviews(ALL_MONITORS);
         return {};
     }
 
     if (arg == "cancel") {
-        closeOverviews(false);
+        cancelOverviews();
         return {};
     }
 
     if (arg == "off" || arg == "close" || arg == "disable") {
-        closeOverviews(false);
+        cancelOverviews();
         return {};
     }
 
