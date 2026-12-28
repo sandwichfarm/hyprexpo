@@ -4,6 +4,7 @@
 #include <hyprland/src/config/ConfigManager.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
+#include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 
@@ -30,13 +31,19 @@ typedef void (*origRenderWorkspace)(void*, Render::CRenderContext&, PHLMONITOR, 
 typedef void (*origAddDamageA)(void*, const CBox&);
 typedef void (*origAddDamageB)(void*, const pixman_region32_t*);
 
-static void hkRenderWorkspace(void* thisptr, Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& now, const CBox& geometry) {
-    auto* const OV = overviewForMonitor(pMonitor);
+static IOverviewSession* drawableOverview(const PHLMONITOR& monitor) {
+    auto* const overview = overviewForMonitor(monitor);
+    if (!overview || isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview() ||
+        overview->blocksOverviewRendering() || !overview->shouldRenderOverviewForMonitor(monitor))
+        return nullptr;
+    return overview;
+}
 
-    if (!OV || isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview() || OV->blocksOverviewRendering() || !OV->shouldRenderOverviewForMonitor(pMonitor))
-        ((origRenderWorkspace)(g_pRenderWorkspaceHook->m_original))(thisptr, ctx, pMonitor, pWorkspace, now, geometry);
-    else
+static void hkRenderWorkspace(void* thisptr, Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& now, const CBox& geometry) {
+    if (auto* const OV = drawableOverview(pMonitor))
         OV->render(ctx);
+    else
+        ((origRenderWorkspace)(g_pRenderWorkspaceHook->m_original))(thisptr, ctx, pMonitor, pWorkspace, now, geometry);
 }
 
 static void notifyForeignWorkspaceDamage(const PHLMONITOR& monitor) {
@@ -133,6 +140,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         failNotif("Failed initializing hooks");
         throw std::runtime_error("[he] Failed initializing hooks");
     }
+
+    // Direct scanout can return before render.pre and bypass renderWorkspace.
+    static auto PRECHECKS = Event::bus()->m_events.render.preChecks.listen([](PHLMONITOR pMonitor) {
+        if (pMonitor && pMonitor->m_solitaryClient && drawableOverview(pMonitor))
+            pMonitor->m_solitaryClient.reset();
+    });
 
     static auto P = Event::bus()->m_events.render.pre.listen([](PHLMONITOR pMonitor) {
         if (auto* const OV = overviewForMonitor(pMonitor))

@@ -132,6 +132,17 @@ int main() {
     expect(mainSource.find("_ZN8CMonitor9addDamageERKN9Hyprutils4Math4CBoxE") == std::string::npos,
            "damage hook no longer uses the pre-0.56 monitor symbol");
 
+    const auto preChecks = extractFunction(mainSource, "m_events.render.preChecks.listen(");
+    const auto renderListener = extractFunction(mainSource, "m_events.render.pre.listen(");
+    const auto drawable = extractFunction(mainSource, "static IOverviewSession* drawableOverview(");
+    expectContains(drawable, "isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview()", "nested renders and preview captures keep the native path");
+    expectContains(drawable, "blocksOverviewRendering() || !overview->shouldRenderOverviewForMonitor(monitor)", "blocked and unrelated outputs keep the native path");
+    expectContains(workspaceHook, "drawableOverview(pMonitor)", "the workspace hook uses the same eligibility check as pre-render");
+    expectOrder(preChecks, "pMonitor && pMonitor->m_solitaryClient && drawableOverview(pMonitor)", "m_solitaryClient.reset()",
+                "clear eligible solitary clients before direct scanout can bypass render.pre");
+    expectContains(renderListener, "OV->onPreRender();", "session updates stay in render.pre");
+    expectAbsent(renderListener, "m_solitaryClient.reset()", "do not clear solitary clients again after scanout checks");
+
     const auto configSource = readFile("src/PluginConfig.cpp");
     expect(configSource.find("plugin:hyprexpo:drag_drop_enable") != std::string::npos,
            "drag/drop enable configuration is registered");
@@ -329,6 +340,19 @@ int main() {
            "central reset always supplies current registry liveness when a monitor weak reference has expired");
     const auto destroyOne = extractFunction(source, "void destroyOverview(IOverviewSession* overview) {");
     const auto destroyAll = extractFunction(source, "void destroyAllOverviews() {");
+    const auto openSession = extractFunction(source, "IOverviewSession* createOverview(");
+    expectContains(openSession, "overviewPointerGuard ? nullptr : std::make_unique<OverviewPointerGuard>()", "multiple outputs share one pointer suspension");
+    expectOrder(openSession, "if (!session)", "overviewPointerGuard = std::move(pendingGuard)", "a failed first open releases the temporary suspension");
+    expectContains(source, "pointerConstraints().suspend()", "suspend the constraint instead of permanently releasing it");
+    expectContains(extractFunction(source, "void isolateOverviewPointer()"), "setPointerFocus(nullptr", "drop client focus before relative motion reaches the game");
+    for (const auto* teardown : {&destroyOne, &destroyAll})
+        expectOrder(*teardown, "if (g_overviews.empty())", "overviewPointerGuard.reset();", "keep the suspension while another monitor has an overview");
+    expectOrder(openSession, "std::make_unique<OverviewPointerGuard>()", "createOverviewSession(",
+                "suspend game pointer constraints before opening the first overview");
+    expectOrder(openSession, "g_overviews.push_back(", "isolateOverviewPointer()",
+                "clear client pointer focus after registering the overview under the cursor");
+    expectOrder(destroyOne, "OWNER.reset();", "overviewPointerGuard.reset();", "release the pointer after single-session teardown");
+    expectOrder(destroyAll, "OWNERS.clear();", "overviewPointerGuard.reset();", "release the pointer after all session destructors run");
     const auto moveOwnerPos   = destroyOne.find("auto OWNER = std::move(*IT);");
     const auto eraseSlotPos   = destroyOne.find("g_overviews.erase(IT);");
     const auto destroyOwnerPos = destroyOne.find("OWNER.reset();");
@@ -411,6 +435,7 @@ int main() {
     expectContains(readFile("src/OverviewRender.cpp"), "sz = tex->m_size", "label placement uses the measured texture dimensions");
 
     const auto overviewConstructor = extractFunction(source, "COverview::COverview(");
+    expectAbsent(overviewConstructor, "ensureOverviewCursorVisible(true, true)", "opening the grid must not simulate mouse motion into the game");
     expectContains(configSource, "\"plugin:hyprexpo:rows\"", "explicit fixed rows are registered as configuration");
     expectContains(source, "{\"plugin:hyprexpo:rows\", HyprexpoConfig::ROWS_DEFAULT}", "row fallback uses the shared default");
     expectContains(overviewConstructor, "Hyprexpo::computeFixedGridShape(**PCOLUMNS, **PROWS)", "fixed grids resolve both configured dimensions");
@@ -491,9 +516,17 @@ int main() {
     expectOrder(closeOverview, "std::ranges::find(State::monitorState()->monitors(), TARGET)", "TARGET->setSpecialWorkspace(0);", "foreign selection hides a live target monitor's special workspace");
     expectOrder(closeOverview, "TARGET->setSpecialWorkspace(0);", "Config::Actions::changeWorkspace(SELECTED)", "foreign selection hides the target special workspace before switching");
     expectContains(closeOverview, "overviewForSession(key, generation)", "deferred selection cannot destroy a replacement session");
-    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater([key, generation, SELECTED]");
+    const auto deferredSelection = extractFunction(closeOverview, "g_pEventLoopManager->doLater([key, generation, SELECTED, fromFullscreen]");
     expectOrder(deferredSelection, "destroyAllOverviews();", "SELECTED->m_monitor.lock()", "deferred selection resolves current ownership after teardown");
     expectContains(deferredSelection, "if (!TARGET ||", "deferred selection rejects a missing owner");
+    const auto cursorReset = extractFunction(renderSource, "static void resetDepartedFullscreenCursor()");
+    expectOrder(cursorReset, "wlSurface->unassign()", "cursor.name = \"left_ptr\"", "discard the fullscreen cursor before setting the default shape");
+    expectContains(closeOverview, "switchToSelection && Desktop::focusState()->monitor() == MON && Fullscreen::controller()->hasFullscreen(MON)",
+                   "cancel, unfocused outputs and windowed clients retain their cursor");
+    const auto localSelection = extractFunction(closeOverview, "if (CHANGE && OLDWS != MON->m_activeWorkspace)");
+    for (const auto* selection : {&localSelection, &deferredSelection})
+        expectOrder(*selection, "if (fromFullscreen)", "resetDepartedFullscreenCursor();", "only a fullscreen departure resets the cursor");
+    expectOrder(deferredSelection, "if (!CHANGE)", "resetDepartedFullscreenCursor();", "foreign selection checks for failure before resetting the cursor");
     expectAbsent(deferredSelection, "SELECTED, TARGET", "deferred selection never captures a stale owner");
     expectContains(mainSource, "Hyprexpo::Capture::isCapturingWorkspacePreview()", "owner captures bypass every overview session");
     const auto foreignDamage = extractFunction(renderSource, "void COverview::onSourceMonitorDamage(");
@@ -1135,6 +1168,12 @@ int main() {
         expectContains(scrollingSource, token, "scrolling session subscribes to exact signal " + std::string{token});
     for (const auto& token : {"mouseMoveHook", "mouseButtonHook", "mouseAxisHook", "touchDownHook", "touchMotionHook", "touchUpHook", "touchCancelHook"})
         expectContains(scrollingHeader, token, "scrolling session owns listener handle " + std::string{token});
+
+    const auto scrollingMotion = extractFunction(scrollingSource, "mouseMoveHook = Event::bus()->m_events.input.mouse.move.listen(");
+    expectOrder(scrollingMotion, "if (info.cancelled || pointerOverview() != this)", "info.cancelled = true;",
+                "only the owning scrolling overview cancels motion, including idle hover");
+    expectOrder(scrollingMotion, "info.cancelled = true;", "isolateOverviewPointer();", "scrolling motion drops any client focus regained on another output");
+    expectOrder(scrollingMotion, "isolateOverviewPointer();", "processInput(", "keep updating hover and drag after isolating client input");
 
     expectContains(scrollingSource, "transitionInput(", "real and injected scrolling input share the pure transition function");
     expectContains(scrollingSource, "info.cancelled = info.cancelled || effects.consume", "callbacks preserve cancellation while applying the pure consume effect");

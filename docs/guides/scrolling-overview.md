@@ -45,8 +45,9 @@ The runtime listens to the exact Hyprland signals `input.mouse.move`,
 `input.mouse.button`, `input.mouse.axis`, `input.touch.down`,
 `input.touch.motion`, `input.touch.up`, and `input.touch.cancel`.
 
-- Mouse move updates exact-window hover enter/change/clear and damage without
-  consuming ordinary hover motion or hiding the cursor.
+- Mouse move updates exact-window hover enter/change/clear and damage. The
+  owning overview cancels motion even during idle hover so the client beneath
+  it cannot regain pointer focus or receive relative motion.
 - A primary press on a window is owned. Release below the 12-logical-pixel
   threshold is an exact click; crossing the threshold starts one drag proxy and
   release produces at most one drop.
@@ -58,8 +59,8 @@ The runtime listens to the exact Hyprland signals `input.mouse.move`,
   intent, hover, and proxy state. A mismatched ID passes through. Mouse or touch
   can reacquire immediately after cancel.
 - Unowned buttons, unrelated touch IDs, and events outside the overview pass
-  through. The effect returned by the pure input transition is the sole source
-  of Hyprland event consumption.
+  through. For buttons, axis and touch, the input transition determines
+  whether the overview consumes the event.
 
 Keyboard focus is spatial across windows and workspace rows. Confirm selects
 the exact focused target/row. Cancel, close, refresh, reload, and teardown clear

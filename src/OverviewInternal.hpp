@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+void isolateOverviewPointer();
+
 struct SHyprGradientSpec {
     CHyprColor c1;
     CHyprColor c2;
