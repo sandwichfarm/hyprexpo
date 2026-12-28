@@ -59,3 +59,16 @@ hl.plugin.hyprexpo.gesture({ fingers = 4, direction = "up", action = "expo" })
 ```
 
 Gesture lines that cannot be parsed are commented with a manual-migration TODO instead of being deleted.
+
+## Dynamic Grids and Empty Workspaces
+
+Dynamic grids (`dynamic_grid = 1`) now honor `skip_empty`. They previously hid empty workspaces regardless of that setting. Because `skip_empty` defaults to `0`, existing empty workspaces on the current monitor appear after upgrading. To keep the previous behavior, set:
+
+```ini
+plugin {
+    hyprexpo {
+        dynamic_grid = 1
+        skip_empty = 1
+    }
+}
+```
