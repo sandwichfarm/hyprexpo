@@ -139,6 +139,10 @@ hl.config({
   `skip_empty = 0`. Empty workspaces remain selectable and accept dragged windows.
   Positive `rows` values are clamped to `1..7`; dynamic grids and native scrolling
   overviews ignore this option.
+- To [scroll a fixed grid](docs/configuration/options.md#scrolling-a-fixed-grid),
+  set `workspace_method = first 1` and `grid_scroll = 1`. Each vertical wheel
+  notch advances one row. Set `grid_scroll_rows` to the grid height for pages.
+  Moving keyboard focus past the top or bottom reveals one more row.
 - **Click without moving windows:** set `drag_drop_enable = 0` to disable dragging
   workspace previews. Drag and drop is enabled by default.
 - **Pinned/PiP previews:** `show_pinned_windows = 0` hides them from thumbnails

@@ -12,6 +12,36 @@ Keyboard navigation is enabled by default. The overview can activate a `hyprexpo
 | `plugin:hyprexpo:keynav_wrap_v` | bool int | wrap vertically at column edges | `1` |
 | `plugin:hyprexpo:keynav_reading_order` | bool int | use row-major horizontal movement | `0` |
 
+## Scrolling at the top and bottom
+
+With [`grid_scroll = 1`](./options#scrolling-a-fixed-grid), the existing
+`kb_focus up` and `kb_focus down` bindings reveal one more row when focus
+reaches the edge of a fixed `first` grid. In a 3×3 grid showing 1–9, moving
+down from 8 shows 4–12 and focuses 11. Moving up from 5 at the top of that
+grid shows 1–9 and focuses 2.
+
+If the last row is short, focus moves to its nearest available cell.
+`grid_scroll_rows` only sets the wheel step. Vertical wrapping and
+cross-monitor navigation still apply when there are no more rows in that
+direction. Left and right keep their usual behavior.
+
+## Move a single grid between monitors
+
+Use `monitor-left` and `monitor-right` to move the overview directly to a
+neighboring monitor. Replace the left and right bindings inside the
+`hyprexpo` submap and keep H and L for moving between cells.
+
+```lua
+hl.bind("left",  function() hl.plugin.hyprexpo.kb_focus("monitor-left") end)
+hl.bind("right", function() hl.plugin.hyprexpo.kb_focus("monitor-right") end)
+hl.bind("h",     function() hl.plugin.hyprexpo.kb_focus("left") end)
+hl.bind("l",     function() hl.plugin.hyprexpo.kb_focus("right") end)
+```
+
+With one monitor these actions move between cells as usual. With multiple
+monitors and one open grid, a missing neighbor leaves the grid where it is.
+See [multi-monitor placement](../guides/multi-monitor#moving-one-overview).
+
 ## Binds
 
 Set `plugin:hyprexpo:number_key_mode = passthrough` when defining digit binds

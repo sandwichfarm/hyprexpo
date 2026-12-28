@@ -42,6 +42,8 @@ class IOverviewSession {
     virtual void onSwipeEnd(bool switchToSelection) = 0;
 
     virtual void close(bool switchToSelection = true) = 0;
+    // The user backed out, as opposed to closing after another action.
+    virtual void cancel() { close(false); }
     virtual bool selectHoveredWorkspace() = 0;
     virtual bool onKbMoveFocus(const std::string& direction) = 0;
     virtual bool onKbConfirm() = 0;
@@ -85,8 +87,10 @@ bool overviewRegistered(const IOverviewSession* overview);
 bool overviewOpen();
 std::vector<uint64_t> liveOverviewMonitorKeys();
 bool moveOverviewFocusAcrossMonitors(IOverviewSession* source, Hyprexpo::EDirection direction);
+void switchOverviewMonitor(IOverviewSession* source, Hyprexpo::EDirection direction);
 void closeOverviewsSelecting(IOverviewSession* selecting);
 void closeOverviews(bool switchToSelection);
+void cancelOverviews();
 void forEachOverview(const std::function<void(IOverviewSession&)>& fn);
 void destroyOverview(IOverviewSession* overview);
 void destroyAllOverviews();
