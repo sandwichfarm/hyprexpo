@@ -297,9 +297,11 @@ void CScrollingOverview::installInputListeners() {
         }
         if (info.cancelled || pointerOverview() != this)
             return;
+        // Even idle hover must not return pointer focus to the covered client.
+        info.cancelled = true;
+        isolateOverviewPointer();
         const auto point = g_pInputManager->getMouseCoordsInternal();
-        const auto effects = processInput({.kind = EInputKind::MouseMove, .globalLogicalPoint = {point.x, point.y}});
-        info.cancelled = info.cancelled || effects.consume;
+        processInput({.kind = EInputKind::MouseMove, .globalLogicalPoint = {point.x, point.y}});
     });
     mouseButtonHook = Event::bus()->m_events.input.mouse.button.listen([this](const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) {
         if (info.cancelled || pointerOverview() != this)

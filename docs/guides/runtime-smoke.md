@@ -102,6 +102,12 @@ as untested.
    the monitor's `solitary` value clears. Cancel with Escape. Confirm the
    client stayed fullscreen and becomes solitary again after the animation.
 3. Repeat with a windowed client. Confirm the grid and cancel still work.
+4. Set `render:direct_scanout = 1` on a scanout-capable output. If the cursor
+   is software-rendered, set `show_cursor = 0` to avoid blocking scanout.
+   Verify `directScanoutTo` identifies the fullscreen client before opening
+   the grid. If it does not, record the case as untested. Both `solitary` and
+   `directScanoutTo` should clear while the grid is visible and return after
+   cancellation. Restore the original settings.
 
 ### Pointer ownership
 
@@ -118,6 +124,11 @@ as untested.
    `toggle all`, and verify both grids are visible. In a disposable nested
    session, remove one output while the grids are open. Verify the remaining
    grid still accepts pointer input and cancelling restores normal control.
+4. Set `overview_mode = auto` on a populated `scrolling` workspace. Confirm
+   the scrolling view opens. Log pointer events in the fullscreen client.
+   Expect a leave on open, no enter or motion while moving across previews,
+   and an enter at the final pointer position after cancelling. Check that
+   the previews still respond to hover and repeat in grid mode.
 
 ### Cursor after leaving a fullscreen game
 

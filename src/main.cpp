@@ -141,16 +141,15 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[he] Failed initializing hooks");
     }
 
-    static auto P = Event::bus()->m_events.render.pre.listen([](PHLMONITOR pMonitor) {
-        auto* const OV = overviewForMonitor(pMonitor);
-        if (!OV)
-            return;
-        OV->onPreRender();
-
-        // A solitary fullscreen client bypasses renderWorkspace. Recheck the
-        // session after onPreRender(), which can close it.
-        if (pMonitor->m_solitaryClient && drawableOverview(pMonitor))
+    // Direct scanout can return before render.pre and bypass renderWorkspace.
+    static auto PRECHECKS = Event::bus()->m_events.render.preChecks.listen([](PHLMONITOR pMonitor) {
+        if (pMonitor && pMonitor->m_solitaryClient && drawableOverview(pMonitor))
             pMonitor->m_solitaryClient.reset();
+    });
+
+    static auto P = Event::bus()->m_events.render.pre.listen([](PHLMONITOR pMonitor) {
+        if (auto* const OV = overviewForMonitor(pMonitor))
+            OV->onPreRender();
     });
 
     static auto PMONITORREMOVED = Event::bus()->m_events.monitor.removed.listen([](PHLMONITOR monitor) {

@@ -132,13 +132,16 @@ int main() {
     expect(mainSource.find("_ZN8CMonitor9addDamageERKN9Hyprutils4Math4CBoxE") == std::string::npos,
            "damage hook no longer uses the pre-0.56 monitor symbol");
 
+    const auto preChecks = extractFunction(mainSource, "m_events.render.preChecks.listen(");
     const auto renderListener = extractFunction(mainSource, "m_events.render.pre.listen(");
     const auto drawable = extractFunction(mainSource, "static IOverviewSession* drawableOverview(");
     expectContains(drawable, "isRenderingOverview() || Hyprexpo::Capture::isCapturingWorkspacePreview()", "nested renders and preview captures keep the native path");
     expectContains(drawable, "blocksOverviewRendering() || !overview->shouldRenderOverviewForMonitor(monitor)", "blocked and unrelated outputs keep the native path");
     expectContains(workspaceHook, "drawableOverview(pMonitor)", "the workspace hook uses the same eligibility check as pre-render");
-    expectOrder(renderListener, "onPreRender();", "pMonitor->m_solitaryClient && drawableOverview(pMonitor)", "recheck a solitary output after session updates");
-    expectOrder(renderListener, "drawableOverview(pMonitor)", "m_solitaryClient.reset()", "only a drawable overview bypasses the solitary client");
+    expectOrder(preChecks, "pMonitor && pMonitor->m_solitaryClient && drawableOverview(pMonitor)", "m_solitaryClient.reset()",
+                "clear eligible solitary clients before direct scanout can bypass render.pre");
+    expectContains(renderListener, "OV->onPreRender();", "session updates stay in render.pre");
+    expectAbsent(renderListener, "m_solitaryClient.reset()", "do not clear solitary clients again after scanout checks");
 
     const auto configSource = readFile("src/PluginConfig.cpp");
     expect(configSource.find("plugin:hyprexpo:drag_drop_enable") != std::string::npos,
@@ -335,12 +338,12 @@ int main() {
     expectContains(openSession, "overviewPointerGuard ? nullptr : std::make_unique<OverviewPointerGuard>()", "multiple outputs share one pointer suspension");
     expectOrder(openSession, "if (!session)", "overviewPointerGuard = std::move(pendingGuard)", "a failed first open releases the temporary suspension");
     expectContains(source, "pointerConstraints().suspend()", "suspend the constraint instead of permanently releasing it");
-    expectContains(extractFunction(source, "static void isolatePointer()"), "setPointerFocus(nullptr", "drop client focus before relative motion reaches the game");
+    expectContains(extractFunction(source, "void isolateOverviewPointer()"), "setPointerFocus(nullptr", "drop client focus before relative motion reaches the game");
     for (const auto* teardown : {&destroyOne, &destroyAll})
         expectOrder(*teardown, "if (g_overviews.empty())", "overviewPointerGuard.reset();", "keep the suspension while another monitor has an overview");
     expectOrder(openSession, "std::make_unique<OverviewPointerGuard>()", "createOverviewSession(",
                 "suspend game pointer constraints before opening the first overview");
-    expectOrder(openSession, "g_overviews.push_back(", "OverviewPointerGuard::isolatePointer()",
+    expectOrder(openSession, "g_overviews.push_back(", "isolateOverviewPointer()",
                 "clear client pointer focus after registering the overview under the cursor");
     expectAbsent(source, "ensureOverviewCursorVisible(true, true)", "opening the grid must not simulate mouse motion into the game");
     expectOrder(destroyOne, "OWNER.reset();", "overviewPointerGuard.reset();", "release the pointer after single-session teardown");
@@ -1138,6 +1141,12 @@ int main() {
         expectContains(scrollingSource, token, "scrolling session subscribes to exact signal " + std::string{token});
     for (const auto& token : {"mouseMoveHook", "mouseButtonHook", "mouseAxisHook", "touchDownHook", "touchMotionHook", "touchUpHook", "touchCancelHook"})
         expectContains(scrollingHeader, token, "scrolling session owns listener handle " + std::string{token});
+
+    const auto scrollingMotion = extractFunction(scrollingSource, "mouseMoveHook = Event::bus()->m_events.input.mouse.move.listen(");
+    expectOrder(scrollingMotion, "if (info.cancelled || pointerOverview() != this)", "info.cancelled = true;",
+                "only the owning scrolling overview cancels motion, including idle hover");
+    expectOrder(scrollingMotion, "info.cancelled = true;", "isolateOverviewPointer();", "scrolling motion drops any client focus regained on another output");
+    expectOrder(scrollingMotion, "isolateOverviewPointer();", "processInput(", "keep updating hover and drag after isolating client input");
 
     expectContains(scrollingSource, "transitionInput(", "real and injected scrolling input share the pure transition function");
     expectContains(scrollingSource, "info.cancelled = info.cancelled || effects.consume", "callbacks preserve cancellation while applying the pure consume effect");
